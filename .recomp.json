@@ -1,0 +1,20 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Warcraft III: The Frozen Throne",
+  "system": "PC (Windows)",
+  "type": "recomp",
+  "original": { "region": "English", "revision": "1.26a" },
+  "project": "reFrozen",
+  "status": "released",
+  "targets": ["macOS"],
+  "toolchain": "x86recomp",
+  "approach": "Static recompilation of the x86 Win32 binaries to arm64, with a native Win32/Direct3D/OpenGL runtime layer",
+  "maintainers": [{ "name": "thixpin", "link": "https://github.com/thixpin" }],
+  "links": [
+    { "label": "Getting started", "url": "https://github.com/retronative/refrozen/blob/main/docs/getting-started.md" },
+    { "label": "Release 0.2.1", "url": "https://github.com/retronative/refrozen/releases/tag/v0.2.1" }
+  ],
+  "help": ["Frame pacing in long AI matches (issue #1)"],
+  "tags": ["apple-silicon", "dota"],
+  "notes": "Recompiles Warcraft III 1.26a for Apple silicon Macs (macOS 14+) from the player's own installers, without Wine or a VM. Plays offline custom games, including full DotA Allstars 6.83 matches with computer players, and LAN games between Macs. No game files are included or distributed. Battle.net, iCCup and private servers are not supported."
+}
