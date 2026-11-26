@@ -15,6 +15,6 @@
     { "label": "Release 0.2.1", "url": "https://github.com/retronative/refrozen/releases/tag/v0.2.1" }
   ],
   "help": ["Frame pacing in long AI matches (issue #1)"],
-  "tags": ["apple-silicon", "dota"],
+  "tags": ["apple-silicon", "dota", "dota-1", "classic-dota", "dota-allstars"],
   "notes": "Recompiles Warcraft III 1.26a for Apple silicon Macs (macOS 14+) from the player's own installers, without Wine or a VM. Plays offline custom games, including full DotA Allstars 6.83 matches with computer players, and LAN games between Macs. No game files are included or distributed. Battle.net, iCCup and private servers are not supported."
 }
