@@ -8,10 +8,12 @@
 // it and listed below in load-dependency order (an importer after what it
 // imports), which is also the order they are mapped in.
 
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <string>
+#include <system_error>
 
 #include "runtime/runtime.h"
 
@@ -25,12 +27,60 @@ namespace {
 
 constexpr const char* kGuestDir = "C:\\Program Files\\Warcraft III";
 constexpr const char* kWar3Key = "Software\\Blizzard Entertainment\\Warcraft III";
+constexpr const char* kExeName = "war3.exe";
 
-recomp::GameConfig Config() {
+// The install comes from a Windows machine, where names are case-insensitive
+// and "War3.exe"/"War3.mpq" are spelled however the release felt like it.
+// Linux filesystems are case-sensitive, and the macOS default is only
+// case-insensitive, not case-preserving-neutral either (an install moved to a
+// case-sensitive APFS volume behaves like Linux). So resolve the install path
+// and the process image inside it the way Windows would - the runtime already
+// does this for guest paths (hle::HostPath), this is the launcher's half.
+bool SameName(const std::string& a, const std::string& b) {
+  if (a.size() != b.size()) return false;
+  for (size_t i = 0; i < a.size(); i++) {
+    const auto ca = static_cast<unsigned char>(a[i]);
+    const auto cb = static_cast<unsigned char>(b[i]);
+    if (std::tolower(ca) != std::tolower(cb)) return false;
+  }
+  return true;
+}
+
+// `dir/name` if it exists, else the entry of `dir` that matches ignoring
+// case, else `dir/name` so the caller can report it.
+std::filesystem::path ResolveIn(const std::filesystem::path& dir, const std::string& name) {
+  std::error_code ec;
+  const std::filesystem::path exact = dir / name;
+  if (std::filesystem::exists(exact, ec)) return exact;
+  std::filesystem::directory_iterator it(dir, ec);
+  const std::filesystem::directory_iterator end;
+  for (; !ec && it != end; it.increment(ec)) {
+    if (SameName(it->path().filename().string(), name)) return it->path();
+  }
+  return exact;
+}
+
+// Resolve every component of a path, so that a directory typed with the wrong
+// case (".../warcraft iii" for ".../Warcraft III") still works.
+std::filesystem::path ResolvePath(const std::filesystem::path& p) {
+  std::filesystem::path out = p.is_absolute() ? p.root_path() : std::filesystem::path(".");
+  for (const auto& part : p.relative_path()) {
+    const std::string name = part.string();
+    if (name == ".") continue;
+    if (name == "..") {
+      out /= part;
+      continue;
+    }
+    out = ResolveIn(out, name);
+  }
+  return out;
+}
+
+recomp::GameConfig Config(const std::string& exe_name) {
   recomp::GameConfig g;
   g.id = "refrozen";
   g.guest_dir = kGuestDir;
-  g.exe_name = "war3.exe";
+  g.exe_name = exe_name;
   // What the RoC and TFT installers write (InstallerFileList.xml <registry_key>,
   // values observed in the official install under Wine).
   const std::string dir = std::string(kGuestDir) + "\\";
@@ -137,14 +187,20 @@ int main(int argc, char** argv) {
 #endif
     args += (args.empty() ? "" : " ") + a;
   }
-  const std::filesystem::path exe = std::filesystem::path(game_dir) / "war3.exe";
+  const std::filesystem::path dir = ResolvePath(game_dir);
+  const std::filesystem::path exe = ResolveIn(dir, kExeName);
+  if (!std::filesystem::is_directory(dir)) {
+    std::fprintf(stderr, "refrozen: %s is not a directory\n", game_dir.c_str());
+    return 2;
+  }
   if (!std::filesystem::is_regular_file(exe)) {
-    std::fprintf(stderr, "refrozen: %s not found (install with scripts/native_install.py, "
-                         "or pass --game <install dir>)\n", exe.c_str());
+    std::fprintf(stderr, "refrozen: no %s in %s (install with scripts/native_install.py, "
+                         "or pass --game <install dir>)\n", kExeName, dir.c_str());
     return 2;
   }
 #ifdef REFROZEN_DYNAMIC_MODULE
   if (!LoadGameModule(module)) return 3;
 #endif
-  return recomp::RunProcess(Config(), exe.string(), game_dir, args);
+  // The guest sees the name the file actually has, as on Windows.
+  return recomp::RunProcess(Config(exe.filename().string()), exe.string(), dir.string(), args);
 }

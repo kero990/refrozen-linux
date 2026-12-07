@@ -166,3 +166,21 @@ rf_clone_dir() {
 rf_clone_file() {
   if [ "$RF_PLATFORM" = macos ]; then cp -c "$1" "$2"; else cp -a "$1" "$2"; fi
 }
+
+# Windows names are case-insensitive and installers ship "War3.exe"/"War3.mpq"
+# with whatever case they like ("Game.dll" and "GAME.DLL" are the same file to
+# Windows). Resolve one pinned name to the file actually present, so the same
+# script works on a case-sensitive Linux filesystem. Echoes the path found, or
+# the input path when nothing matches (callers report the missing file).
+resolve_case() {
+  local p="$1"
+  [ -f "$p" ] && { printf '%s' "$p"; return 0; }
+  local dir="${p%/*}" base="${p##*/}" f lc
+  [ "$dir" = "$p" ] && dir="."
+  for f in "$dir"/*; do
+    [ -f "$f" ] || continue
+    lc=$(printf '%s' "${f##*/}" | tr '[:upper:]' '[:lower:]')
+    [ "$lc" = "$base" ] && { printf '%s' "$f"; return 0; }
+  done
+  printf '%s' "$p"
+}

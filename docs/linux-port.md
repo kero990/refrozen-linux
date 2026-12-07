@@ -42,6 +42,26 @@ ARM64 Linux 尚未在实机上验证。运行时已包含上游 SwARc 的
 
 ## 构建
 
+### 安装目录与文件名大小写
+
+Windows 的文件名不区分大小写，安装包里的名字也就随发行版怎么写：`War3.exe`、
+`Game.dll`、`War3.mpq` 都是常见写法。Linux 文件系统区分大小写，所以：
+
+- 启动器（`src/main.cpp`）按 Windows 语义逐段解析 `--game` 给的路径与
+  `war3.exe`，目录名或文件名大小写不对也能找到；找到后把**实际文件名**交给
+  guest，`GetCommandLine` 里看到的就是 `War3.exe` 这个名字。
+- 运行时（`hle::HostPath`）本来就按组件做大小写不敏感解析，`war3.mpq` 与
+  `War3.mpq` 都能命中。
+- 脚本层用 `scripts/platform.sh` 里的 `resolve_case`：`lift.sh` 与
+  `install.sh` 都经它定位 `war3.exe` / `Game.dll`，所以 `install.sh` 不会再
+  因为 `GAME.DLL` 这种写法而静默跳过语言检测补丁。
+
+目录**含空格**没有问题：guest 侧的安装路径固定是
+`C:\Program Files\Warcraft III`（本就带空格），命令行给 `argv[0]` 加了引号，
+宿主侧的路径只做字符串拼接、不经过 shell。唯一要小心的是自己在 shell 里传参
+时要加引号（`--game "/path/with space/war3"`），否则被截断的是 shell 而不是
+reFrozen。
+
 依赖（Debian/Ubuntu）：
 
 ```sh

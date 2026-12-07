@@ -89,8 +89,9 @@ fi
 if [ "$SKIP_BUILD" -eq 0 ]; then
   # 中文版语言检测补丁：必须在 lift 之前打，lift 才会生成跳过检测的代码。
   if [ "$LANG_PATCH" -eq 1 ]; then
-    GAME_DLL="$RF_ROOT/game/native-install/Game.dll"
-    [ -f "$GAME_DLL" ] || GAME_DLL="$RF_ROOT/game/native-install/game.dll"
+    # native_install.py writes the names the Windows install used ("Game.dll",
+    # "GAME.DLL", ...) and Linux is case-sensitive: resolve, don't guess.
+    GAME_DLL="$(resolve_case "$RF_ROOT/game/native-install/Game.dll")"
     if [ -f "$GAME_DLL" ]; then
       "$RF_PYTHON" -I "$RF_ROOT/scripts/linux/patch_gamedll.py" "$GAME_DLL" --patch
     else

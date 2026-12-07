@@ -33,23 +33,9 @@ MODULES=(
   "redist/miles/Msseax2.m3d:msseax2_m3d" "redist/miles/Mssdolby.m3d:mssdolby_m3d"
   "redist/miles/Reverb3.flt:reverb3_flt"
 )
-# macOS's default filesystem is case-insensitive, Linux's is not. Installers
-# ship Game.dll/War3.exe with mixed case; resolve each pinned lowercase name
-# to the actual file so the same symbols work on both hosts.
-resolve_case() {
-  local p="$1"
-  [ -f "$p" ] && { printf '%s' "$p"; return 0; }
-  local dir="${p%/*}" base="${p##*/}" f
-  [ "$dir" = "$p" ] && dir="."
-  for f in "$dir"/*; do
-    [ -f "$f" ] && [ "${f##*/}" = "$base" ] || continue
-    # ASCII-only case fold (module names are ASCII).
-    local lc
-    lc=$(printf '%s' "${f##*/}" | tr '[:upper:]' '[:lower:]')
-    [ "$lc" = "$base" ] && { printf '%s' "$f"; return 0; }
-  done
-  printf '%s' "$p"  # let the caller report the missing file
-}
+# Installers ship Game.dll/War3.exe with mixed case ("War3.exe"); each pinned
+# module name below goes through resolve_case (platform.sh) so the same symbols
+# work on a case-sensitive Linux filesystem.
 
 # --- version fingerprint ---------------------------------------------------
 # config/symbols/ carries addresses from 1.26a (build 1.26.0.6401). A different
