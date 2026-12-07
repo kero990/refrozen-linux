@@ -15,9 +15,10 @@ SDL3 3.4.2, on 2026-12-07:
 | 30 runtime patches apply clean to pinned x86recomp | PASS |
 | x86recomp build (runtime, lifter, SoftFloat, shaders, tests) | 70/70 built |
 | Upstream C++ tests (ctest) | 21/22 passed; `guest_alloc` **timed out on WSL1 only** (see below) |
-| `scripts/lift.sh` on a 1.26a install | PASS — 2,871,619 instructions, 246 C++ files |
-| Full `refrozen` link (lifted code + runtime) | PASS — 718/718 targets |
-| Launch | Modules load and guest execution starts; stops in `msvcr80!memcpy` on a jump-table target (see Known issues) |
+| `scripts/linux/fetch_crt.sh` | PASS — exact CRT SHA-1 verified |
+| `scripts/lift.sh` on a 1.26a install | PASS — **94,560 functions, 2,827,564 instructions, 242 C++ files** (matches the author's recorded numbers) |
+| Full `refrozen` link (lifted code + runtime) | PASS — 246/246 targets |
+| Launch | PASS — **0 FATAL**; reaches `GameMain`, `gfx: SDL_GPU (vulkan)`, 800x600 back buffer created (see Known issues) |
 
 ARM64 Linux is **not** yet tested on real hardware. The runtime already contains
 the upstream SwARc `__linux__ && __aarch64__` fault-context branch (patch 0029),
@@ -100,5 +101,14 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json ./build/linux/refrozen --g
 - **Rendering parity is unverified.** reFrozen tuned texel precision, fog and
   anisotropy against Metal. The Vulkan path builds, but visual comparison
   against macOS screenshots is still outstanding.
+- **Startup dialog blocks the menu in Xvfb.** With the correct CRT the guest
+  reaches `GameMain`, initialises SDL_GPU/Vulkan and shows one game-own
+  `MessageBoxA` ("Warcraft III: ... Windows?"), then waits for a click. In the
+  WSL1 Xvfb session SDL's message box is a separate surface: `import -window
+  root` captures only black and `xdotool key Return` does not reach it. On a
+  real display this is a single click; M3's menu has not been visually confirmed
+  here. `REFROZEN_BACKGROUND=1` auto-answers the dialog but skips window
+  creation and trips a separate gfx fault in this build, so it is not a
+  substitute for the interactive run.
 - M4–M7 (offline DotA, LAN, packaging, regression gate) are not validated on
   Linux.
