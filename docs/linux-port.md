@@ -102,6 +102,15 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json ./build/linux/refrozen --g
   实现配对编解码，实测警告归零、启动日志由 130+ 行降到 16 行。
 - `scripts/linux/patch_gamedll.py` —— 中文版语言检测补丁（扫描/打补丁/
   还原，自动备份），由 `install.sh` 在 lift 前调用。
+- `scripts/lift.sh` —— lift 之前校验玩家 `war3.exe` 的 SHA-256。`config/symbols`
+  里的地址按 1.26a (build 1.26.0.6401) 固定，其他版本或 patch 等级 lift 出的
+  代码能编译，但会在错误地址上执行（表现为几分钟后崩溃，很难定位）；不匹配时
+  打印期望/实际哈希并以 3 退出，`RF_SKIP_VERSION_CHECK=1` 可强制继续。
+  校验只针对 `war3.exe`（语言补丁不动它，中英文版都是同一个文件）。
+  顺带发现：上游 `reference/FEASIBILITY.md` 的 oracle 表把 `war3.exe` 的
+  SHA-256 **抄漏了一位**（只有 63 个十六进制字符），实际值是
+  `28173101fcbeb4cdcac0f83e0e724aa444209b479a2ac1c1784e0d4310889909`；
+  同表的 `game.dll` 指纹经核对是正确的。
 - `tests/testenv.py` 与测试脚本 —— 可移植的编译器路径、`.so` 扩展名、
   跳过 Swift/Vision/Wine/APFS 专用测试。
 - `.github/workflows/linux-port.yml` —— x86-64 与 arm64 runner 上的静态门禁。

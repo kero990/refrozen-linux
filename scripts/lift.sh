@@ -51,6 +51,41 @@ resolve_case() {
   printf '%s' "$p"  # let the caller report the missing file
 }
 
+# --- version fingerprint ---------------------------------------------------
+# config/symbols/ carries addresses from 1.26a (build 1.26.0.6401). A different
+# build lifts to code that still compiles but executes at the wrong addresses,
+# which only shows up as a crash minutes later. Check the player's war3.exe
+# first: the language patch never touches it, so its hash is stable across the
+# Chinese and English releases (verified: both are 28173101...). Hashing tools
+# are optional; without one we stay silent rather than guess.
+WAR3_SHA256_126A=28173101fcbeb4cdcac0f83e0e724aa444209b479a2ac1c1784e0d4310889909
+check_version() {
+  local exe got
+  exe=$(resolve_case "$INSTALL/war3.exe")
+  [ -f "$exe" ] || return 0
+  if command -v sha256sum >/dev/null 2>&1; then
+    got=$(sha256sum "$exe" | cut -d' ' -f1)
+  elif command -v shasum >/dev/null 2>&1; then
+    got=$(shasum -a 256 "$exe" | cut -d' ' -f1)
+  else
+    return 0
+  fi
+  [ "$got" = "$WAR3_SHA256_126A" ] && return 0
+  cat >&2 <<EOF
+lift.sh: war3.exe 与固定的 1.26a 版本不一致
+  文件 $exe
+  期望 $WAR3_SHA256_126A
+  实际 $got
+config/symbols 里的地址是按 1.26a (build 1.26.0.6401) 固定的。其他版本或
+patch 等级 lift 出来的代码能编译通过，但运行时会跳到错误的地址。请先确认
+游戏版本是 1.26a。确实要继续（例如做版本对比实验）时，设
+  RF_SKIP_VERSION_CHECK=1 scripts/lift.sh ...
+EOF
+  [ "${RF_SKIP_VERSION_CHECK:-0}" = "1" ] && return 0
+  exit 3
+}
+check_version
+
 args=()
 for i in "${!MODULES[@]}"; do
   file="${MODULES[$i]%%:*}" name="${MODULES[$i]##*:}"
