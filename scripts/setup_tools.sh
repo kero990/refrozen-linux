@@ -7,20 +7,22 @@
 #   (branch "refrozen"): recomp_lift and the runtime libraries.
 # - build/mpq_extract (scripts/mpq_extract.c on StormLib).
 #
-# Needs (Homebrew): git cmake ninja pkgconf llvm sdl3 ffmpeg glslang
-# spirv-cross stormlib. Ghidra (brew install ghidra) for the function export.
+# Needs: git cmake ninja pkgconf LLVM (Demangle) SDL3 ffmpeg glslang StormLib.
+# macOS additionally needs SPIRV-Cross. Ghidra is not needed: symbols are pinned.
+# Overrides: CC, CXX, LLVM_ROOT, STORM_ROOT, STORM_CFLAGS, STORM_LIBS,
+# CMAKE_PRESET (debug|release), RECOMP_URL, PYTHON.
 # After changing a patch, delete the "refrozen" branch in tools/x86recomp and
 # re-run: patches are applied only when the branch is missing.
 set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$(dirname "$0")/platform.sh"
+ROOT="$RF_ROOT"
 TOOLS="$ROOT/tools"
-LLVM_ROOT="${LLVM_ROOT:-/opt/homebrew/opt/llvm}"
 X86RECOMP_BASE=ad1b16b30b3cc049e47a1ebbf96e8066b32191e1   # JTM-rootstorm/x86recomp main, 2026-10-19
 
 mkdir -p "$TOOLS" "$ROOT/build"
 
 if [ ! -d "$TOOLS/x86recomp" ]; then
-  git clone -q https://github.com/JTM-rootstorm/x86recomp.git "$TOOLS/x86recomp"
+  git clone -q "$RF_RECOMP_URL" "$TOOLS/x86recomp"
 fi
 cd "$TOOLS/x86recomp"
 if ! git rev-parse -q --verify refrozen >/dev/null; then
@@ -30,9 +32,18 @@ if ! git rev-parse -q --verify refrozen >/dev/null; then
   git -c user.name="reFrozen setup" -c user.email=setup@refrozen.invalid \
     commit -q -m "reFrozen patches"
 fi
-cmake --preset debug -DRECOMP_LLVM_ROOT="$LLVM_ROOT" > /dev/null
-cmake --build --preset debug
+echo "host: $RF_PLATFORM/$RF_ARCH  compiler: $RF_CC / $RF_CXX"
+echo "LLVM root: $RF_LLVM_ROOT  preset: $RF_CMAKE_PRESET  StormLib: ${RF_STORM_SOURCE:-not found}"
+if [ -z "$RF_STORM_CFLAGS" ] && [ -z "$RF_STORM_LIBS" ]; then
+  echo "warning: StormLib discovery failed; set STORM_ROOT/STORM_CFLAGS/STORM_LIBS" >&2
+fi
 
-clang -O2 -Wall -I/opt/homebrew/opt/stormlib/include "$ROOT/scripts/mpq_extract.c" \
-  -L/opt/homebrew/opt/stormlib/lib -lstorm -o "$ROOT/build/mpq_extract"
-clang -O2 -Wall -Wextra "$ROOT/scripts/bnupdate_patch.c" -o "$ROOT/build/bnupdate_patch"
+cmake --preset "$RF_CMAKE_PRESET" \
+  -DRECOMP_LLVM_ROOT="$RF_LLVM_ROOT" \
+  -DCMAKE_C_COMPILER="$RF_CC" -DCMAKE_CXX_COMPILER="$RF_CXX"
+cmake --build --preset "$RF_CMAKE_PRESET"
+
+"$RF_CC" -O2 -Wall $RF_STORM_CFLAGS "$ROOT/scripts/mpq_extract.c" \
+  $RF_STORM_LIBS -o "$ROOT/build/mpq_extract"
+"$RF_CC" -O2 -Wall -Wextra "$ROOT/scripts/bnupdate_patch.c" \
+  -o "$ROOT/build/bnupdate_patch"

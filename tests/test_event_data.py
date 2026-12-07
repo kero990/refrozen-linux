@@ -3,7 +3,7 @@
 the replacements are compiled with a harness whose stand-ins for the translated bodies
 record each call.
 
-  /opt/homebrew/bin/python3 -I tests/test_event_data.py
+  python3 -I tests/test_event_data.py
 
 A missing event data (ecx 0) must leave what the helper's own no-unit path leaves: eax 0,
 ecx and the flags as on that path (a zero result: Intel SDM, CF=OF=0, ZF=1, PF=1, SF=0; AF
@@ -19,7 +19,9 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 X86 = os.environ.get("REFROZEN_X86RECOMP", os.path.join(ROOT, "tools", "x86recomp"))
-CXX = "/opt/homebrew/opt/llvm/bin/clang++"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import testenv  # noqa: E402
+CXX = testenv.CXX
 HELPERS = (("6F40B6C0", 0x38), ("6F26FC10", 0x2C))  # each helper and its ecx on the no-unit path
 CF, PF, ZF, SF, OF = 0x1, 0x4, 0x40, 0x80, 0x800
 failures = 0

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests for scripts/font_keydata.py, the cipher of the installed key files.
 
-  /opt/homebrew/bin/python3 -I tests/test_font_keydata.py
+  python3 -I tests/test_font_keydata.py
 
 Expected values are independent of the code under test:
 - published vectors: MSVC rand() after srand(1); IDEA's reference test vector

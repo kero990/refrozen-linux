@@ -42,19 +42,24 @@
 #   - Replay\LastReplay.w3g written with a Warcraft III replay header.
 # Exit 0 iff every launch passes.
 set -uo pipefail
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$(dirname "$0")/platform.sh"
+ROOT="$RF_ROOT"
 N="${1:-3}" MIN="${2:-65}"
 MAP="${REFROZEN_M6_MAP:-$ROOT/../DOTA/DotA v6.83dAI PMV 1.42 EN.w3x}"
 INSTALL="$ROOT/game/attempts/m6-install"
-OCR="$ROOT/build/oracle_keys/ocr_text"
-PY=/opt/homebrew/bin/python3
+OCR="${OCR_BINARY:-$ROOT/build/oracle_keys/ocr_text}"
+PY="$RF_PYTHON"
 [ -f "$MAP" ] || { echo "map not found: $MAP (set REFROZEN_M6_MAP)" >&2; exit 2; }
 if [ ! -d "$INSTALL" ]; then
-  cp -cR "$ROOT/game/native-install" "$INSTALL"
+  rf_clone_dir "$ROOT/game/native-install" "$INSTALL"
   mkdir -p "$INSTALL/Maps/Download"
-  cp -c "$MAP" "$INSTALL/Maps/Download/"
+  rf_clone_file "$MAP" "$INSTALL/Maps/Download/"
 fi
 if [ ! -x "$OCR" ] || [ "$ROOT/scripts/ocr_text.swift" -nt "$OCR" ]; then
+  if [ "$RF_PLATFORM" != macos ]; then
+    echo "SKIP m6_accept.sh: Vision OCR is macOS-only; set OCR_BINARY to a Linux OCR wrapper" >&2
+    exit 0
+  fi
   mkdir -p "$(dirname "$OCR")"
   swiftc -O -o "$OCR" "$ROOT/scripts/ocr_text.swift" || exit 2
 fi

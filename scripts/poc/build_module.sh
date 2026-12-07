@@ -15,6 +15,10 @@
 # Tools, 11 an input missing, 12 not enough free disk, 13 lift failed,
 # 14 compile failed, 15 link or signing failed, 130 cancelled.
 set -uo pipefail
+case "$(uname -s)" in
+  Darwin) ;;
+  *) echo "build_module.sh uses Apple's Command Line Tools and builds a .dylib module; on Linux use scripts/linux/install.sh" >&2; exit 2 ;;
+esac
 [ $# -ge 2 ] || { echo "usage: $0 <kit> <install dir> [<data dir>] [jobs]" >&2; exit 2; }
 KIT=$(cd "$1" && pwd) INSTALL=$2
 DATA=${3:-"$HOME/Library/Application Support/reFrozen"}

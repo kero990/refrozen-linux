@@ -21,12 +21,17 @@
 # and each clicked screen matching the reference far better (SSIM on the
 # dialog, +0.4) than the screen before the click.
 set -uo pipefail
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$(dirname "$0")/platform.sh"
+ROOT="$RF_ROOT"
 INSTALL="$ROOT/game/attempts/m4-accept-install"
-CAP="$ROOT/build/oracle_keys/capture_window"
+CAP="${CAPTURE_WINDOW:-$ROOT/build/oracle_keys/capture_window}"
 OUT="$ROOT/game/attempts/m5-display-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$OUT"
 if [ ! -x "$CAP" ]; then
+  if [ "$RF_PLATFORM" != macos ]; then
+    echo "SKIP m5_display_check.sh: capture_window is macOS-only; set CAPTURE_WINDOW to a Linux equivalent" >&2
+    exit 0
+  fi
   mkdir -p "$(dirname "$CAP")"
   swiftc -O -o "$CAP" "$ROOT/scripts/capture_window.swift"
 fi
@@ -78,7 +83,7 @@ printf '%s\n' '6 shot size' > "$OUT/win0.txt"
 REFROZEN_TEST_SCREEN=640x400 run win0 10 "$OUT/win0.txt" 6 -- -window
 read -r cw ch <<< "$(size "$OUT/win0/shots/size.bmp")"
 read -r ww wh <<< "$(size "$OUT/win0/win6.png")"
-read -r hx hy <<< "$(/opt/homebrew/bin/python3 -c "
+read -r hx hy <<< "$("$RF_PYTHON" -c "
 cw, ch, ww = $cw, $ch, $ww / 2
 s = ww / cw
 print(round(683 / 800 * cw * s), round(142 / 600 * ch * s))")"
@@ -105,7 +110,7 @@ check "fs: frame inside the bars" "$([ "$mid" != "0 0 0" ] && echo 0 || echo 1)"
 fsz=$(size "$OUT/fs/shots/sp.bmp")
 check "fs: the game's frame still 800x600" "$([ "$fsz" = "800 600 " ] && echo 0 || echo 1)" "$fsz"
 # The window fits the 640x400 screen: scaled by min(640/cw, 400/ch).
-want_w=$(/opt/homebrew/bin/python3 -c "print(2 * round($cw * min(1, 640 / $cw, 400 / $ch)))")
+want_w=$("$RF_PYTHON" -c "print(2 * round($cw * min(1, 640 / $cw, 400 / $ch)))")
 check "win: window scaled to fit the screen" "$([ "$ww" = "$want_w" ] && echo 0 || echo 1)" \
   "client ${cw}x${ch}, window ${ww} px, want ${want_w}; click at ($hx,$hy)"
 # The clicked screen must match the reference far better than the screen
@@ -114,7 +119,7 @@ check "win: window scaled to fit the screen" "$([ "$ww" = "$want_w" ] && echo 0 
 for c in fs win; do
   after=$(ssim "$OUT/base/shots/sp.bmp" "$OUT/$c/shots/sp.bmp" 2>/dev/null)
   before=$(ssim "$OUT/base/shots/sp.bmp" "$OUT/$c/shots/before.bmp" 2>/dev/null)
-  ok=$(/opt/homebrew/bin/python3 -c "print(0 if float('${after:-0}' or 0) - float('${before:-0}' or 0) > 0.4 else 1)")
+  ok=$("$RF_PYTHON" -c "print(0 if float('${after:-0}' or 0) - float('${before:-0}' or 0) > 0.4 else 1)")
   check "$c: the click opened the reference's screen" "$ok" "SSIM after ${after:-none}, before ${before:-none}"
 done
 echo "evidence: $OUT"

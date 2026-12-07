@@ -15,6 +15,10 @@
 # Captures: game/attempts/oracle-<name>/<shot>.png (window only, Retina scale,
 # with its title bar; scripts/m4_compare.sh crops and scales it). Wine is shut down afterwards.
 set -euo pipefail
+case "$(uname -s)" in
+  Darwin) ;;
+  *) echo "oracle_menus.sh needs the macOS Wine Devel bundle; Wine oracle runs are macOS-only" >&2; exit 2 ;;
+esac
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 NAME="$1" RENDER="$2" SCRIPT="$3" SECS="${4:-60}"
 # ORACLE_NO_AUDIO=1: Wine's audio driver disabled, so the client sees no

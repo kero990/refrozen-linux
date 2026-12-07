@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Hand-computed cases for build/bnupdate_patch (no game data).
 
-  /opt/homebrew/bin/python3 -I tests/test_bnupdate_patch.py [path/to/bnupdate_patch]
+  python3 -I tests/test_bnupdate_patch.py [path/to/bnupdate_patch]
 
 The delta case applies three control entries to old = "ABCDEFGH":
   1. add 4 (data 01 00 FF 00), extra "xy", seek +2:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The runtime's hot host paths are optimised in every build type (M6):
 
-  /opt/homebrew/bin/python3 -I tests/test_build_flags.py
+  python3 -I tests/test_build_flags.py
 
 AGENTS.md configures the game as a Debug build. The lifted code is always
 -O2; host code that runs per guest call, per draw, per vertex, per pixel or
@@ -24,6 +24,8 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 X86 = os.environ.get("REFROZEN_X86RECOMP", os.path.join(ROOT, "tools", "x86recomp"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import testenv  # noqa: E402
 
 # (source under src/runtime, the library target that builds it, why)
 HOT = [
@@ -46,7 +48,7 @@ def main():
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
         cfg = subprocess.run(["cmake", "-S", X86, "-B", tmp, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Debug",
-                              "-DRECOMP_LLVM_ROOT=/opt/homebrew/opt/llvm"],
+                              "-DRECOMP_LLVM_ROOT=" + testenv.LLVM_ROOT],
                              capture_output=True, text=True)
         if cfg.returncode:
             print("FAIL x86recomp configures as Debug")

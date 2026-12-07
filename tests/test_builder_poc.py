@@ -2,7 +2,7 @@
 """The experimental first-run builder and the launcher's module checks
 (scripts/poc/, src/main.cpp with REFROZEN_DYNAMIC_MODULE):
 
-  /opt/homebrew/bin/python3 -I tests/test_builder_poc.py [--modes clt,missing,...] [--cache DIR]
+  python3 -I tests/test_builder_poc.py [--modes clt,missing,...] [--cache DIR]
 
 Compiles a launcher from this tree's src/main.cpp against the kit's runtime
 libraries and runs scripts/poc/test_errors.sh with it: no Command Line
@@ -32,6 +32,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+if sys.platform != "darwin":
+    print("SKIP test_builder_poc.py: the .dylib first-run builder is macOS-only")
+    sys.exit(0)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REAL = os.environ.get("REFROZEN_ROOT", ROOT)

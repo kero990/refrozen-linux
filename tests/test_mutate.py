@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The mutation gate's own rules (tests/mutate.py), no x86recomp build:
 
-  /opt/homebrew/bin/python3 -I tests/test_mutate.py
+  python3 -I tests/test_mutate.py
 
 - A restored mutant file is rebuilt even when the next sync gives it its
   source's older mtime again (a fixture tree with rsync and a real ninja file).

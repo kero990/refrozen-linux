@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Structural audit of recomp_lift output against the original modules.
 
-  /opt/homebrew/bin/python3 -I scripts/validate_lift.py --generated game/generated/war3 \
+  python3 -I scripts/validate_lift.py --generated game/generated/war3 \
       --module game/native-install/war3.exe game/symbols/war3 \
       --module game/native-install/game.dll game/symbols/game ...
 

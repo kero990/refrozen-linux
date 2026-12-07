@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """M6 observation tooling (scripts/m6_observe.py), no game data:
 
-  /opt/homebrew/bin/python3 -I tests/test_m6_observe.py
+  python3 -I tests/test_m6_observe.py
 
 Expected values come from the game's own frames, not from the code:
   - the scoreboard's row labels as Vision OCR read them from an expanded

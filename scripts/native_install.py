@@ -3,7 +3,7 @@
 it to 1.26a, natively (no Wine, no Windows tools), then optionally verify the
 result against a reference install.
 
-  /opt/homebrew/bin/python3 -I scripts/native_install.py \
+  python3 -I scripts/native_install.py \
       --roc "<RoC installer dir>" --tft "<TFT installer dir>" \
       --patch "<War3TFT_126a_English.exe>" --out game/native-install \
       [--verify "<reference install dir>"]
@@ -32,13 +32,15 @@ field. 3-field targets go into a new War3Patch.mpq (delete.lst removes the old
 one), except plain names that exist as loose files; 2-field targets are loose
 files. These rules reproduce the official patcher's output for 1.26a.
 
-Needs StormLib and bnupdate_patch: in the app's kit (bin/bnupdate_patch,
-lib/libstorm.dylib beside scripts/), or in development Homebrew's StormLib
-(brew install stormlib) and build/bnupdate_patch (scripts/setup_tools.sh).
-Runs on Python 3.9 (Apple's Command Line Tools) and later.
+Needs StormLib and bnupdate_patch: in the app's kit (bin/bnupdate_patch and
+lib/libstorm.dylib|libstorm.so beside scripts/), or from the host's StormLib
+(brew install stormlib on macOS, libstorm-dev on Linux) plus build/bnupdate_patch
+from scripts/setup_tools.sh. STORM_LIB overrides library discovery.
+Runs on Python 3.9 and later on macOS or Linux.
 """
 import argparse
 import ctypes
+import ctypes.util
 import getpass
 import hashlib
 import os
@@ -63,7 +65,37 @@ PATCHER = tool(os.path.join(ROOT, "bin", "bnupdate_patch"), os.path.join(ROOT, "
 
 # ---- StormLib --------------------------------------------------------------
 
-storm = ctypes.CDLL(tool(os.path.join(ROOT, "lib", "libstorm.dylib"), "/opt/homebrew/opt/stormlib/lib/libstorm.dylib"))
+def load_stormlib():
+    """Find StormLib on macOS or Linux; STORM_LIB overrides discovery."""
+    names = []
+    if os.environ.get("STORM_LIB"):
+        names.append(os.environ["STORM_LIB"])
+    if sys.platform == "darwin":
+        names += [os.path.join(ROOT, "lib", "libstorm.dylib"),
+                  "/opt/homebrew/opt/stormlib/lib/libstorm.dylib",
+                  "/usr/local/opt/stormlib/lib/libstorm.dylib"]
+    else:
+        names += [os.path.join(ROOT, "lib", "libstorm.so"),
+                  "/usr/local/lib/libstorm.so", "/usr/lib/libstorm.so",
+                  "/usr/lib/x86_64-linux-gnu/libstorm.so",
+                  "/usr/lib/aarch64-linux-gnu/libstorm.so",
+                  "/usr/lib64/libstorm.so"]
+    found = ctypes.util.find_library("storm")
+    if found:
+        names.append(found)
+    tried = []
+    for name in names:
+        if name in tried:
+            continue
+        tried.append(name)
+        try:
+            return ctypes.CDLL(name)
+        except OSError:
+            pass
+    raise RuntimeError("StormLib not found; set STORM_LIB. Tried: " + ", ".join(tried))
+
+
+storm = load_stormlib()
 HANDLE = ctypes.c_void_p
 DWORD = ctypes.c_uint32
 MPQ_OPEN_READ_ONLY = 0x100

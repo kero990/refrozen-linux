@@ -91,10 +91,22 @@ bool LoadGameModule(const std::string& path) {
 
 std::string DataFolder() {
   const char* home = std::getenv("HOME");
-  return std::string(home ? home : "") + "/Library/Application Support/reFrozen";
+  const std::string base = home ? home : "";
+#if defined(__APPLE__)
+  return base + "/Library/Application Support/reFrozen";
+#else
+  const char* xdg = std::getenv("XDG_DATA_HOME");
+  return (xdg && *xdg ? std::string(xdg) : base + "/.local/share") + "/reFrozen";
+#endif
 }
 
-std::string DefaultModule() { return DataFolder() + "/build/current/war3.dylib"; }
+std::string DefaultModule() {
+#if defined(__APPLE__)
+  return DataFolder() + "/build/current/war3.dylib";
+#else
+  return DataFolder() + "/build/current/war3.so";
+#endif
+}
 #endif
 
 }  // namespace

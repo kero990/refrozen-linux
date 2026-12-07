@@ -1,0 +1,89 @@
+diff --git a/src/runtime/hle/user32_window.cpp b/src/runtime/hle/user32_window.cpp
+index bc6b2b2..10b7245 100644
+--- a/src/runtime/hle/user32_window.cpp
++++ b/src/runtime/hle/user32_window.cpp
+@@ -519,9 +519,9 @@ void ActivateApp(uint32_t hwnd, bool active) {
+ void UpdateFullscreen(uint32_t hwnd);
+ void UpdateFullscreenAll();
+ 
+-// Ctrl+Cmd+F (macOS's fullscreen shortcut): windowed <-> the fullscreen the
+-// policy gives. The game only ever sees its own screen; the chord is the
+-// runtime's, never the game's.
++// Fullscreen shortcut: Ctrl+Cmd+F on macOS, F11 or Alt+Enter elsewhere.
++// windowed <-> the fullscreen the policy gives. The game only ever sees its
++// own screen; the chord is the runtime's, never the game's.
+ void ToggleFullscreen() {
+   g_user_windowed = !g_user_windowed;
+   std::fprintf(stderr, "user32: %s (Ctrl+Cmd+F)\n", g_user_windowed ? "windowed" : "fullscreen");
+@@ -559,6 +559,15 @@ void HandleSdlEvent(const SDL_Event& e) {
+         if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) ToggleFullscreen();
+         break;
+       }
++#if !defined(__APPLE__)
++      // F11 / Alt+Enter are the usual desktop-Linux fullscreen shortcuts.
++      // Ctrl+Cmd+F above stays available for the test-input harness.
++      if (e.key.scancode == SDL_SCANCODE_F11 ||
++          (e.key.scancode == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT))) {
++        if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) ToggleFullscreen();
++        break;
++      }
++#endif
+       bool down = e.type == SDL_EVENT_KEY_DOWN;
+       bool was_down = g_key_down[GenericVk(vk)];
+       SetKey(vk, down);
+@@ -985,9 +994,11 @@ void EnsureSdlVideo() {
+   // Leave SIGINT/SIGTERM alone: SDL would turn them into quit events the
+   // game may ignore, making the process hard to stop.
+   SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
++#if defined(__APPLE__)
+   // Fullscreen is borderless on the current Space (no macOS fullscreen
+   // Space and its animation): the window covers the screen in place.
+   SDL_SetHint(SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES, "0");
++#endif
+   if (!SDL_Init(SDL_INIT_VIDEO)) FatalF("SDL_Init: %s", SDL_GetError());
+   g_sdl_up = true;
+   if (const SDL_DisplayMode* m = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay())) {
+diff --git a/src/runtime/platform.cpp b/src/runtime/platform.cpp
+index 455d45a..6c5c360 100644
+--- a/src/runtime/platform.cpp
++++ b/src/runtime/platform.cpp
+@@ -66,6 +66,30 @@ FaultContext ReadFaultContext(const void* uc) {
+   f.write = (es.__esr >> 6) & 1;
+   f.pc = uintptr_t(ss.__pc);
+   f.caller = uintptr_t(ss.__lr);
++#elif defined(__linux__) && defined(__aarch64__)
++  // Backported from upstream SwARc main: Linux keeps PC/LR in mcontext and
++  // appends the data abort's ESR as an esr_context record in __reserved.
++  const mcontext_t& m = u->uc_mcontext;
++  f.pc = uintptr_t(m.pc);
++  f.caller = uintptr_t(m.regs[30]);
++  constexpr uint32_t kEsrMagic = 0x45535201;  // ESR_MAGIC
++  for (size_t at = 0; at + 8 <= sizeof m.__reserved;) {
++    uint32_t magic, size;
++    memcpy(&magic, m.__reserved + at, 4);
++    memcpy(&size, m.__reserved + at + 4, 4);
++    if (!magic || size < 8) break;
++    if (magic == kEsrMagic && size >= 16 && at + 16 <= sizeof m.__reserved) {
++      uint64_t esr;
++      memcpy(&esr, m.__reserved + at + 8, 8);
++      const uint64_t ec = esr >> 26;
++      if (ec == 0x24 || ec == 0x25) {  // data abort, lower / same EL
++        f.write_known = true;
++        f.write = (esr >> 6) & 1;
++      }
++      break;
++    }
++    at += size;
++  }
+ #elif defined(__APPLE__) && defined(__x86_64__)
+   const auto& es = u->uc_mcontext->__es;
+   const auto& ss = u->uc_mcontext->__ss;
+@@ -74,7 +98,7 @@ FaultContext ReadFaultContext(const void* uc) {
+   f.pc = uintptr_t(ss.__rip);
+   f.caller = *reinterpret_cast<const uintptr_t*>(ss.__rsp);
+ #else
+-  (void)u;
++#error "no fault context for this host (Linux/macOS x86-64 and arm64 only)"
+ #endif
+   return f;
+ }

@@ -16,14 +16,15 @@
 # Manifests are config/<module>.manifest. The output is generated from the player's own files:
 # git-ignored, never committed.
 set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$(dirname "$0")/platform.sh"
+ROOT="$RF_ROOT"
 INSTALL="${1:-$ROOT/game/native-install}"
 OUT="${2:-$ROOT/game/generated/war3}"
 PINNED="$ROOT/config/symbols"
 LIFTSYM="$ROOT/game/symbols-lift"
 DEVSYM="$ROOT/game/symbols"
 CFG="$ROOT/config"
-PYTHON=/opt/homebrew/bin/python3
+PYTHON="$RF_PYTHON"
 
 # module file (relative to the install) : symbols/config name
 MODULES=(
@@ -41,7 +42,7 @@ for i in "${!MODULES[@]}"; do
   cp "$PINNED/$name/functions.tsv" "$dir/"
   "$PYTHON" -I "$ROOT/scripts/jumptable_corrections.py" "$PINNED/$name/jumptables.tsv" \
     "$CFG/jumptable_corrections.tsv" "$name" > "$dir/jumptables.tsv"
-  PATH="/opt/homebrew/opt/llvm/bin:$PATH" "$PYTHON" -I "$ROOT/tools/x86recomp/tools/pe_symbols.py" \
+  PATH="$RF_LLVM_BIN:$PATH" "$PYTHON" -I "$ROOT/tools/x86recomp/tools/pe_symbols.py" \
     "$INSTALL/$file" --out "$dir" > /dev/null
   for f in instructions.tsv noncode.tsv; do
     if [ -f "$DEVSYM/$name/$f" ]; then cp "$DEVSYM/$name/$f" "$dir/"; fi
@@ -51,4 +52,4 @@ for i in "${!MODULES[@]}"; do
 done
 rm -rf "$OUT"
 mkdir -p "$OUT"
-"$ROOT/tools/x86recomp/out/build/debug/tools/lifter/recomp_lift" "${args[@]}" --out "$OUT"
+"$RF_RECOMP_BUILD_DIR/tools/lifter/recomp_lift" "${args[@]}" --out "$OUT"

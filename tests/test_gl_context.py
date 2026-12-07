@@ -2,7 +2,7 @@
 """The GL context's state tests from x86recomp (M4), built and run here so the
 mutation gate can use them on its scratch tree (no game data):
 
-  /opt/homebrew/bin/python3 -I tests/test_gl_context.py
+  python3 -I tests/test_gl_context.py
 
   gl_fog_test      the fog factor the device gets from glFog/GL_FOG against
                    GL 1.5's fog equations (section 3.10)
@@ -23,7 +23,14 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 X86 = os.environ.get("REFROZEN_X86RECOMP", os.path.join(ROOT, "tools", "x86recomp"))
-CXX = "/opt/homebrew/opt/llvm/bin/clang++"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import testenv  # noqa: E402
+CXX = testenv.CXX
+if sys.platform == "darwin":
+    INCLUDES = ["-I", "/opt/homebrew/include"]
+else:
+    _pc = subprocess.run(["pkg-config", "--cflags", "sdl3"], capture_output=True, text=True)
+    INCLUDES = _pc.stdout.split() if _pc.returncode == 0 else []
 
 
 def main():
@@ -43,7 +50,7 @@ def main():
         for name, extra in sources.items():
             binp = os.path.join(tmp, name)
             cc = subprocess.run([CXX, "-std=c++20", "-O1", "-w", "-I", os.path.join(X86, "src"),
-                                 "-I", "/opt/homebrew/include", os.path.join(X86, "tests", name + ".cpp"),
+                                 *INCLUDES, os.path.join(X86, "tests", name + ".cpp"),
                                  *extra, "-o", binp],
                                 capture_output=True, text=True)
             if cc.returncode:

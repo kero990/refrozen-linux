@@ -17,15 +17,16 @@
 # score screen are checked on the shots ("won", "score"). Exit 0 iff every
 # launch passes.
 set -uo pipefail
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$(dirname "$0")/platform.sh"
+ROOT="$RF_ROOT"
 N="${1:-3}" SECS="${2:-240}"
 SCRIPT="$ROOT/tests/m5/match_path.txt"
 INSTALL="$ROOT/game/attempts/m4-accept-install"
 MAP="DotA v6.85oz LoD.w3x"
 if [ ! -d "$INSTALL" ]; then
-  cp -cR "$ROOT/game/native-install" "$INSTALL"
+  rf_clone_dir "$ROOT/game/native-install" "$INSTALL"
   mkdir -p "$INSTALL/Maps/Download"
-  cp -c "$ROOT/game/wine-oracle/Maps/Download/$MAP" "$INSTALL/Maps/Download/"
+  rf_clone_file "$ROOT/game/wine-oracle/Maps/Download/$MAP" "$INSTALL/Maps/Download/"
 fi
 shots_wanted=$(awk '$2 == "shot" {print $3}' "$SCRIPT")
 fail=0
@@ -46,7 +47,7 @@ for ((i = 1; i <= N; i++)); do
   if [ -f "$replay" ] && [ "$(head -c 26 "$replay")" = "Warcraft III recorded game" ]; then
     replay_ok="yes($(wc -c < "$replay" | tr -d ' ') B)"
   fi
-  rms=$(/opt/homebrew/bin/python3 -I - "$run/audio.pcm" <<'EOF'
+  rms=$("$RF_PYTHON" -I - "$run/audio.pcm" <<'EOF'
 import math, os, struct, sys
 p = sys.argv[1]
 if not os.path.exists(p):

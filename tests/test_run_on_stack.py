@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The main guest stack's end frame (x86recomp RunOnStack, patch 0022):
 
-  /opt/homebrew/bin/python3 -I tests/test_run_on_stack.py
+  python3 -I tests/test_run_on_stack.py
 
 Builds x86recomp's tests/run_on_stack_test.cpp with this tree's platform code
 and runs it: a function on a stack switched to by RunOnStack (filled with a
@@ -18,7 +18,9 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 X86 = os.environ.get("REFROZEN_X86RECOMP", os.path.join(ROOT, "tools", "x86recomp"))
-CXX = "/opt/homebrew/opt/llvm/bin/clang++"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import testenv  # noqa: E402
+CXX = testenv.CXX
 
 
 def main():

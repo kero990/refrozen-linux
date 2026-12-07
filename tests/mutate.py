@@ -2,7 +2,7 @@
 """Mutation gate: plant each fault of tests/mutants.py in a scratch copy of
 the sources and check that its test catches it (ReCarbon's practice).
 
-  /opt/homebrew/bin/python3 -I tests/mutate.py [--only ID,...] [--milestone M3] [--tsv OUT]
+  python3 -I tests/mutate.py [--only ID,...] [--milestone M3] [--tsv OUT]
                                                [--changed REF] [--focused [--jobs N]]
 
 The real tree is never modified. build/mutate/ holds a copy of
@@ -69,13 +69,16 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRATCH = os.path.join(ROOT, "build", "mutate")
 SRC_X86 = os.path.join(ROOT, "tools", "x86recomp")
 DEPS = os.path.join(SRC_X86, "out", "build", "debug", "_deps")
-PY = "/opt/homebrew/bin/python3"
-LLVM = "/opt/homebrew/opt/llvm"
+# PY and LLVM come from tests/testenv.py, imported after sys.path is set.
 X86_TARGETS = ["recomp_lift", "recomp_runtime", "recomp_x87", "recomp_image", "recomp_opengl"]
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mutants import (CHANGE_SCOPE, FOCUS_GROUPS, MUTANTS, SERIAL_GROUPS, SERIAL_TESTS, TEST_IMPORTS,  # noqa: E402
                      TESTS)
+import testenv  # noqa: E402
+
+PY = testenv.PY
+LLVM = testenv.LLVM_ROOT
 CACHED = ("win32", "builder")  # tests that take --cache DIR
 
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """M6 acceptance: the watchdog rule and its one exception, the map load.
 
-  /opt/homebrew/bin/python3 -I scripts/m6_watchdog.py <launch log>   # "ok|<note>" or "fail|<reason>"
+  python3 -I scripts/m6_watchdog.py <launch log>   # "ok|<note>" or "fail|<reason>"
 
 The runtime's watchdog stays at 5 s everywhere; this only decides whether a
 launch's reports fail it (RELEASE_PLAN, approved 2026-10-26). It passes with

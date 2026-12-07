@@ -2,7 +2,7 @@
 """M6 acceptance's watchdog rule (scripts/m6_watchdog.py) and the match
 script's phase shots (scripts/m6_accept.sh), no game data:
 
-  /opt/homebrew/bin/python3 -I tests/test_m6_watchdog.py
+  python3 -I tests/test_m6_watchdog.py
 
 The rule is the user's approved policy (2026-10-26): the runtime watchdog
 stays at 5 s; one map-loading frame of at most 10 s between Start Game and

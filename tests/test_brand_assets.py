@@ -3,7 +3,7 @@
 Stdlib only. Needs macOS (sips, iconutil) for the regeneration checks; the DMG check also needs
 Google Chrome and Node 22+ and is skipped with a message when they are missing.
 
-    /opt/homebrew/bin/python3 -I tests/test_brand_assets.py
+    python3 -I tests/test_brand_assets.py
 """
 import hashlib
 import json

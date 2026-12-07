@@ -17,6 +17,10 @@
 # a copy whose lifter fails at once, so a builder that passes its preflight fails in seconds,
 # not after a full build; the unchanged builder never reaches it.
 set -uo pipefail
+case "$(uname -s)" in
+  Darwin) ;;
+  *) echo "test_errors.sh tests the macOS .dylib builder; use scripts/linux/install.sh on Linux" >&2; exit 2 ;;
+esac
 KIT=$1 INSTALL=$2
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CASES=${REFROZEN_POC_CASES:-}

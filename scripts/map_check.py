@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Static compatibility check of a Warcraft III map against an install.
 
-  /opt/homebrew/bin/python3 -I scripts/map_check.py <map.w3x> <install dir> [--out dir]
+  python3 -I scripts/map_check.py <map.w3x> <install dir> [--out dir]
 
 Reports the map's MPQ header (protected maps use odd sector sizes, tables
 and listfiles), its HM3W and war3map.w3i headers, and checks its JASS script

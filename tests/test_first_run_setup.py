@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """reFrozen's first-run setup (app/setup), through its command-line mode:
 
-  /opt/homebrew/bin/python3 -I tests/test_first_run_setup.py [--modes input,state,...]
+  python3 -I tests/test_first_run_setup.py [--modes input,state,...]
 
 Compiles this tree's app/setup with Apple's Swift compiler, then checks:
 CD-key and owner rules (scripts/native_install.py's own: 26 characters of
@@ -31,6 +31,10 @@ import subprocess
 import sys
 import tempfile
 import time
+
+if sys.platform != "darwin":
+    print("SKIP test_first_run_setup.py: the Swift setup app is macOS-only")
+    sys.exit(0)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REAL = os.environ.get("REFROZEN_ROOT", ROOT)

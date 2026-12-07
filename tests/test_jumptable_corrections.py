@@ -2,7 +2,7 @@
 """Tests for scripts/jumptable_corrections.py (lift input: case targets removed
 from pinned jump tables, with errors for corrections that match nothing).
 
-  /opt/homebrew/bin/python3 -I tests/test_jumptable_corrections.py
+  python3 -I tests/test_jumptable_corrections.py
 """
 import os
 import subprocess

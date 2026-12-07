@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The release version is one setting, VERSION, used by the release pipeline:
 
-  /opt/homebrew/bin/python3 -I tests/test_release_version.py
+  python3 -I tests/test_release_version.py
 
 - VERSION holds a version x.y.z;
 - no release script names a version itself (the app's Info.plist, the dmg's
@@ -18,6 +18,10 @@ import re
 import subprocess
 import sys
 import tempfile
+
+if sys.platform != "darwin":
+    print("SKIP test_release_version.py: release packaging (Info.plist/DMG) is macOS-only")
+    sys.exit(0)
 
 ROOT = os.environ.get("REFROZEN_ROOT", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SCRIPTS = os.environ.get("REFROZEN_SCRIPTS", os.path.join(ROOT, "scripts"))

@@ -1,6 +1,5 @@
 // Extract every file from an MPQ archive (StormLib).
-// Build: clang -O2 -I/opt/homebrew/opt/stormlib/include scripts/mpq_extract.c \
-//          -L/opt/homebrew/opt/stormlib/lib -lstorm -o build/mpq_extract
+// Build: scripts/setup_tools.sh (StormLib flags come from pkg-config or STORM_ROOT)
 // Usage: mpq_extract <archive> <out_dir> [listfile]
 #include <StormLib.h>
 #include <stdbool.h>

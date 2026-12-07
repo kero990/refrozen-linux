@@ -11,6 +11,10 @@
 # runtime); LLVMDemangle is built from llvm/lib/Demangle only. Everything
 # targets arm64, macOS 14.
 set -euo pipefail
+case "$(uname -s)" in
+  Darwin) ;;
+  *) echo "build_deps.sh builds the macOS/arm64 dependency kit only; on Linux use scripts/linux/install.sh with distribution packages" >&2; exit 2 ;;
+esac
 SRC=$(cd "$1" && pwd) PREFIX=$2
 mkdir -p "$PREFIX" && PREFIX=$(cd "$PREFIX" && pwd)
 WORK="$PREFIX/.work"

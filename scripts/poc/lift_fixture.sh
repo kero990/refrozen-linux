@@ -5,6 +5,10 @@
 # is the lifter, the kit's stamp, every argument and the contents of every file and
 # folder an argument names (except --out). A failed lift is not kept.
 set -uo pipefail
+case "$(uname -s)" in
+  Darwin) ;;
+  *) echo "lift_fixture.sh is part of the macOS .dylib first-run builder; use scripts/linux/install.sh on Linux" >&2; exit 2 ;;
+esac
 LIFTER=$1 STAMP=$2 CACHE=$3
 shift 3
 out="" prev=""

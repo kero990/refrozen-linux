@@ -8,6 +8,10 @@
 #
 #   scripts/poc/make_kit.sh <build dir, configured with REFROZEN_DYNAMIC_MODULE=ON> <kit dir>
 set -euo pipefail
+case "$(uname -s)" in
+  Darwin) ;;
+  *) echo "make_kit.sh stages the macOS .dylib kit only; on Linux build directly with scripts/linux/install.sh" >&2; exit 2 ;;
+esac
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 BUILD=$(cd "$1" && pwd) KIT=$2
 X86="$ROOT/tools/x86recomp"

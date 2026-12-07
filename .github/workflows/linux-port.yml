@@ -1,0 +1,53 @@
+# Static portability gate for the Linux port. Full builds need the player's
+# own Warcraft III install and are tracked as manual milestones M0-M7.
+name: Linux port (static)
+
+on:
+  push:
+    paths:
+      - "scripts/**"
+      - "patches/**"
+      - "tests/**"
+      - "src/**"
+      - "CMakeLists.txt"
+      - ".github/workflows/linux-port.yml"
+  pull_request:
+    paths:
+      - "scripts/**"
+      - "patches/**"
+      - "tests/**"
+      - "src/**"
+      - "CMakeLists.txt"
+      - ".github/workflows/linux-port.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: linux-port-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+          - os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    env:
+      # Static checks only need these paths to exist; the real build detects
+      # LLVM/StormLib through scripts/platform.sh.
+      LLVM_ROOT: /usr
+      STORM_CFLAGS: -I/usr/include
+      STORM_LIBS: -lstorm
+      TMPDIR: /tmp
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Static port checks
+        run: ./scripts/check_linux_port.sh

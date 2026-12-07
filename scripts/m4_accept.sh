@@ -16,15 +16,16 @@
 # button) with status 0 before the deadline. Exit 0 iff every launch passes.
 # The comparison with the Wine oracle is scripts/m4_compare.sh.
 set -uo pipefail
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$(dirname "$0")/platform.sh"
+ROOT="$RF_ROOT"
 N="${1:-3}" SECS="${2:-110}"
 SCRIPT="$ROOT/tests/m4/native_path.txt"
 INSTALL="$ROOT/game/attempts/m4-accept-install"
 MAP="DotA v6.85oz LoD.w3x"
 if [ ! -d "$INSTALL" ]; then
-  cp -cR "$ROOT/game/native-install" "$INSTALL"
+  rf_clone_dir "$ROOT/game/native-install" "$INSTALL"
   mkdir -p "$INSTALL/Maps/Download"
-  cp -c "$ROOT/game/wine-oracle/Maps/Download/$MAP" "$INSTALL/Maps/Download/"
+  rf_clone_file "$ROOT/game/wine-oracle/Maps/Download/$MAP" "$INSTALL/Maps/Download/"
 fi
 shots_wanted=$(awk '$2 == "shot" {print $3}' "$SCRIPT")
 fail=0

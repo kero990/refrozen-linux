@@ -3,7 +3,7 @@
 data: a guest EXE (assembled with llvm-mc) is lifted, linked with the runtime
 and recomp_opengl, and run once per mode.
 
-  /opt/homebrew/bin/python3 -I tests/test_win32.py [--modes A,N,...] [--cache DIR]
+  python3 -I tests/test_win32.py [--modes A,N,...] [--cache DIR]
 
 --modes runs only the named groups' checks (the mutation gate's focused
 runs): A W V O N Q B (with R) F (with FF) X S T M D L P, and stops (the numbered modes). Without
@@ -73,6 +73,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_loader as tl  # noqa: E402  (PE writer, assembler, paths)
+import testenv  # noqa: E402
 
 EXE = 0x00400000
 TEXT = EXE + 0x1000
@@ -1442,7 +1443,7 @@ def link_key(cmd, tmp):
                 with open(os.path.join(d, n), "rb") as f:
                     h.update(b"\0" + os.path.relpath(os.path.join(d, n), src).encode() + b"\0" + f.read())
     for lib in ("runtime", "opengl", "x87", "image"):
-        r = subprocess.run(["nm", "-gUj", os.path.join(tl.BUILD, f"librecomp_{lib}.dylib")],
+        r = subprocess.run(["nm", "-gUj", os.path.join(tl.BUILD, f"librecomp_{lib}.{testenv.LIB_EXT}")],
                            capture_output=True, check=True)
         h.update(b"\0" + r.stdout)
     return h.hexdigest()

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """LAN discovery broadcasts (x86recomp lan_broadcast, patch 0025):
 
-  /opt/homebrew/bin/python3 -I tests/test_lan_broadcast.py
+  python3 -I tests/test_lan_broadcast.py
 
 Builds x86recomp's tests/lan_broadcast_test.cpp with this tree's
 lan_broadcast.cpp and runs it: which datagrams are LAN discovery
@@ -17,7 +17,9 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 X86 = os.environ.get("REFROZEN_X86RECOMP", os.path.join(ROOT, "tools", "x86recomp"))
-CXX = "/opt/homebrew/opt/llvm/bin/clang++"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import testenv  # noqa: E402
+CXX = testenv.CXX
 
 
 def main():

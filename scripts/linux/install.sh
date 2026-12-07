@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# One-command Linux setup for reFrozen: install/patch the player's own War3
+# 1.26a, lift its code, compile the recompiler and the launcher.
+#
+#   scripts/linux/install.sh --roc DIR --tft DIR --patch EXE --owner NAME
+#                            [--verify DIR] [--skip-install] [--skip-build]
+#
+# The game data is supplied by the player and stays under game/ (git-ignored).
+# Environment overrides are the same as scripts/platform.sh: PYTHON, CC, CXX,
+# LLVM_ROOT, STORM_ROOT, CMAKE_PRESET, JOBS.
+set -euo pipefail
+. "$(dirname "$0")/../platform.sh"
+
+usage() {
+  sed -n '2,12p' "$0" >&2
+  exit 2
+}
+
+ROC=""; TFT=""; PATCH=""; OWNER=""; VERIFY=""
+SKIP_INSTALL=0; SKIP_BUILD=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --roc) ROC="${2:?--roc needs a directory}"; shift 2 ;;
+    --tft) TFT="${2:?--tft needs a directory}"; shift 2 ;;
+    --patch) PATCH="${2:?--patch needs the 1.26a patch exe}"; shift 2 ;;
+    --owner) OWNER="${2:?--owner needs a name}"; shift 2 ;;
+    --verify) VERIFY="$2"; shift 2 ;;
+    --skip-install) SKIP_INSTALL=1; shift ;;
+    --skip-build) SKIP_BUILD=1; shift ;;
+    -h|--help) usage ;;
+    *) echo "unknown option: $1" >&2; usage ;;
+  esac
+done
+
+if [ "$SKIP_INSTALL" -eq 0 ]; then
+  [ -n "$ROC" ] && [ -n "$TFT" ] && [ -n "$PATCH" ] && [ -n "$OWNER" ] || usage
+fi
+
+missing=()
+need_cmd() { command -v "$1" >/dev/null 2>&1 || missing+=("$1"); }
+for c in "$RF_PYTHON" cmake ninja "$RF_CC" "$RF_CXX" glslangValidator pkg-config; do
+  need_cmd "$c"
+done
+if command -v pkg-config >/dev/null 2>&1; then
+  for pc in sdl3 libavformat libavcodec libavutil libswscale vulkan; do
+    pkg-config --exists "$pc" 2>/dev/null || missing+=("pkg-config: $pc")
+  done
+fi
+if [ -z "$RF_STORM_SOURCE" ] && [ -z "$RF_STORM_CFLAGS" ] && [ -z "$RF_STORM_LIBS" ]; then
+  missing+=("StormLib (set STORM_ROOT or install libstorm-dev)")
+fi
+if [ "${#missing[@]}" -gt 0 ]; then
+  echo "missing dependencies:" >&2
+  printf '  %s\n' "${missing[@]}" >&2
+  echo "Debian/Ubuntu: sudo apt install python3 cmake ninja-build clang glslang-tools" >&2
+  echo "               libsdl3-dev libavformat-dev libavcodec-dev libavutil-dev" >&2
+  echo "               libswscale-dev libvulkan-dev libstorm-dev" >&2
+  exit 1
+fi
+
+echo "host=$RF_PLATFORM/$RF_ARCH  python=$RF_PYTHON  cc=$RF_CC  cxx=$RF_CXX"
+echo "llvm=$RF_LLVM_ROOT  stormlib=$RF_STORM_SOURCE  preset=$RF_CMAKE_PRESET"
+
+if [ "$SKIP_INSTALL" -eq 0 ]; then
+  verify_arg=()
+  [ -n "$VERIFY" ] && verify_arg=(--verify "$VERIFY")
+  "$RF_PYTHON" -I "$RF_ROOT/scripts/native_install.py" \
+    --roc "$ROC" --tft "$TFT" --patch "$PATCH" \
+    --out "$RF_ROOT/game/native-install" --owner "$OWNER" "${verify_arg[@]}"
+fi
+
+if [ "$SKIP_BUILD" -eq 0 ]; then
+  "$RF_ROOT/scripts/setup_tools.sh"
+  "$RF_ROOT/scripts/lift.sh"
+  cmake -S "$RF_ROOT" -B "$RF_ROOT/build/linux" -G Ninja \
+    -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+    -DCMAKE_C_COMPILER="$RF_CC" -DCMAKE_CXX_COMPILER="$RF_CXX" \
+    -DRECOMP_LLVM_ROOT="$RF_LLVM_ROOT"
+  cmake --build "$RF_ROOT/build/linux" ${JOBS:+-j "$JOBS"}
+fi
+
+echo
+echo "built: $RF_ROOT/build/linux/refrozen"
+echo "run:   $RF_ROOT/build/linux/refrozen --game $RF_ROOT/game/native-install"

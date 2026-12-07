@@ -2,7 +2,7 @@
 """The runtime's VirtualAlloc reservations (x86recomp GuestAllocator,
 patch 0021) against its earlier implementation:
 
-  /opt/homebrew/bin/python3 -I tests/test_guest_alloc.py
+  python3 -I tests/test_guest_alloc.py
 
 Builds x86recomp's tests/guest_alloc_test.cpp with this tree's allocator and
 runs it: random sequences of reservations (lowest free, top down, at an
@@ -17,7 +17,9 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 X86 = os.environ.get("REFROZEN_X86RECOMP", os.path.join(ROOT, "tools", "x86recomp"))
-CXX = "/opt/homebrew/opt/llvm/bin/clang++"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import testenv  # noqa: E402
+CXX = testenv.CXX
 
 
 def main():

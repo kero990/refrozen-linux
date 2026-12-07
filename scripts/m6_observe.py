@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """M6 observation: keeps the view on the match without playing it.
 
-  /opt/homebrew/bin/python3 -I scripts/m6_observe.py <run dir> <follow file> <game pid>
+  python3 -I scripts/m6_observe.py <run dir> <follow file> <game pid>
 
 Run by scripts/m6_accept.sh beside the game. The camera is put on the map's
 centre once by the match script (a plain minimap click; the player's hero

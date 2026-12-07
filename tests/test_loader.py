@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end tests for reFrozen's x86recomp loader patch 0007 (no game data).
 
-  /opt/homebrew/bin/python3 -I tests/test_loader.py
+  python3 -I tests/test_loader.py
 
 Three tiny PE32 modules are assembled here (llvm-mc), lifted together with
 recomp_lift, linked with the runtime and run as one process, the way war3.exe,
@@ -36,8 +36,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 X86 = os.environ.get("REFROZEN_X86RECOMP", os.path.join(ROOT, "tools", "x86recomp"))
 BUILD = os.environ.get("REFROZEN_X86RECOMP_BUILD", os.path.join(X86, "out", "build", "debug"))
 LIFT = os.path.join(BUILD, "tools", "lifter", "recomp_lift")
-LLVM = "/opt/homebrew/opt/llvm/bin"
-CXX = os.path.join(LLVM, "clang++")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import testenv  # noqa: E402
+LLVM = testenv.LLVM_BIN
+CXX = testenv.CXX
 EXEC, RW = 0x60000020, 0xC0000040
 failures = 0
 

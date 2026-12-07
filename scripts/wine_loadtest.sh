@@ -8,6 +8,10 @@
 # .w3x/.mpq files it holds open, and a PNG of the game window only
 # (scripts/capture_window.swift). Wine is shut down afterwards.
 set -euo pipefail
+case "$(uname -s)" in
+  Darwin) ;;
+  *) echo "wine_loadtest.sh needs the macOS Wine Devel bundle; Wine oracle runs are macOS-only" >&2; exit 2 ;;
+esac
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 INSTALL="$1" MAP="$2" SECS="$3" OUT="$4"
 WINE="$ROOT/tools/wine/Wine Devel.app/Contents/Resources/wine/bin"
