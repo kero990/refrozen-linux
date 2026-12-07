@@ -96,6 +96,10 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json ./build/linux/refrozen --g
   加入 `SO_LINGER_SEC` 别名、为 BSD 专用的 `sin_len` 加守卫。
 - 补丁 0031 —— `waveOutOpen` 在无音频设备时不再 FATAL，改为按 Windows
   语义返回 `MMSYSERR_NODRIVER`，让 Miles 静音运行、游戏继续。
+- 补丁 0032 —— 实现 `EncodePointer` / `DecodePointer`。二者是 `/GS` 的
+  cookie 辅助函数，由 CRT 在启动时用 `GetProcAddress` 动态解析；原先两者
+  都返回 NULL 并各打一条警告（约 120 行），把启动日志刷长。现以固定 XOR
+  实现配对编解码，实测警告归零、启动日志由 130+ 行降到 16 行。
 - `scripts/linux/patch_gamedll.py` —— 中文版语言检测补丁（扫描/打补丁/
   还原，自动备份），由 `install.sh` 在 lift 前调用。
 - `tests/testenv.py` 与测试脚本 —— 可移植的编译器路径、`.so` 扩展名、
@@ -178,9 +182,6 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json ./build/linux/refrozen --g
   下一步：等英文版 1.26a 资源到位后跑同一面板——若英文版正常，说明与
   中文版字体/UI 定义相关；若同样被裁，则是移植路径里的字形四边形宽度问题。
   不影响交互逻辑。
-- **`DecodePointer`/`EncodePointer` 未实现。** 启动阶段 `GetProcAddress`
-  对二者反复返回 NULL 并各打一条警告（约 120 行），日志被刷长。不影响运行，
-  但会淹没 `REFROZEN_FPS_REPORT` 之类的诊断输出。
 - M5–M7（离线完整对局、AI 长局、局域网、打包）尚未在 Linux 上验证。
 
 ## 交互验收（由你实际操作）

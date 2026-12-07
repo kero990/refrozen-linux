@@ -1,0 +1,18 @@
+diff --git a/src/runtime/hle/kernel32.cpp b/src/runtime/hle/kernel32.cpp
+index 09212b7..6e296a2 100644
+--- a/src/runtime/hle/kernel32.cpp
++++ b/src/runtime/hle/kernel32.cpp
+@@ -480,6 +480,13 @@ HLE("kernel32.dll", IsProcessorFeaturePresent, 1) {
+   }
+ }
+ 
++// /GS cookie helpers, also resolved dynamically by the CRT. Windows returns a
++// per-process obfuscated pointer; the CRT only requires the pair to agree, so a
++// fixed XOR keeps encoded values non-plaintext and round-trips exactly.
++static constexpr uint32_t kPointerCookie = 0x9E3779B9u;
++HLE("kernel32.dll", EncodePointer, 1) { return Arg(c, 0) ^ kPointerCookie; }
++HLE("kernel32.dll", DecodePointer, 1) { return Arg(c, 0) ^ kPointerCookie; }
++
+ HLE("kernel32.dll", GetSystemInfo, 1) {
+   uint32_t si = Arg(c, 0);
+   std::memset(GPtr(si), 0, 36);
