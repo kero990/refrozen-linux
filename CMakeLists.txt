@@ -5,6 +5,20 @@ project(reFrozen CXX C)
 set(X86RECOMP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/tools/x86recomp" CACHE PATH "")
 set(CMAKE_LINK_DEPENDS_NO_SHARED ON)  # no relink when only a runtime library changes
 enable_testing()
+
+# Offline dependencies: SoftFloat and Zydis are FetchContent'd by x86recomp.
+# Where GitHub is unreachable (or a source bundle ships them), a local
+# deps/<name> is used instead of the network — the same switch
+# scripts/setup_tools.sh passes explicitly. Absent deps/ nothing changes.
+foreach(_rf_dep softfloat zydis)
+  string(TOUPPER "${_rf_dep}" _RF_DEP)
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/deps/${_rf_dep}" AND
+     NOT DEFINED FETCHCONTENT_SOURCE_DIR_${_RF_DEP})
+    set(FETCHCONTENT_SOURCE_DIR_${_RF_DEP} "${CMAKE_CURRENT_SOURCE_DIR}/deps/${_rf_dep}"
+        CACHE PATH "local ${_rf_dep} source (offline)")
+  endif()
+endforeach()
+
 add_subdirectory("${X86RECOMP_DIR}" x86recomp)
 
 # REFROZEN_DYNAMIC_MODULE (experimental, the first-run builder's proof of

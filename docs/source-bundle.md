@@ -38,7 +38,7 @@ cmake --build build/linux -j"$(nproc)"
 
 产物：`build/linux/refrozen`（以及 `build/linux/x86recomp/librecomp_*.so`，运行时按 rpath 找到，不安装也能跑）。
 
-`deps/` 存在时 `scripts/platform.sh` 会自动把它接到 `FETCHCONTENT_SOURCE_DIR_*`，因此**不需要联网**。若把 `deps/` 删掉，configure 会退回到从 GitHub 拉 SoftFloat 与 Zydis。
+`deps/` 存在时顶层 `CMakeLists.txt` 会把它接到 `FETCHCONTENT_SOURCE_DIR_SOFTFLOAT` / `FETCHCONTENT_SOURCE_DIR_ZYDIS`，因此**不需要联网**。若把 `deps/` 删掉，configure 会退回到从 GitHub 拉 SoftFloat 与 Zydis。
 
 ## 运行
 

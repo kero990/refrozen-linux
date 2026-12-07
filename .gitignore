@@ -27,6 +27,8 @@ xcuserdata/
 
 # Third-party tool checkouts and builds
 /tools
+# FetchContent sources kept locally for offline builds (see CMakeLists.txt)
+/deps
 
 # Logs
 *.log
