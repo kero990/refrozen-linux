@@ -144,6 +144,15 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json ./build/linux/refrozen --g
   （`0x6F0076FF`–`0x6F007718`，即另外两次语言比较）成为不可达代码，
   lifter 会把它们丢弃，于是指令数从 2,827,564 变为 **2,827,556**。函数数
   （94,560）和文件数（242）不变。这是预期结果，不是回归。
+
+  一个关键证据：本次使用的中文版 `Game.dll` 与作者英文版**是同一个文件**。
+  两者 SHA-256 都是
+  `6d21bd9a0f9fbc8446f455c9e89ac994fed68174426fe608fcb9baefd4dec53c`
+  （12,042,240 字节），`war3.exe` 也一致（`28173101…`，471,040 字节），
+  与上游 `reference/FEASIBILITY.md` 记录的 oracle 指纹逐字节相同。可见 1.26a
+  中英文差异**全部在 MPQ 资源**（`War3xLocal.mpq` 等）里，可执行代码没有区别
+  ——这也解释了英文版为什么不需要这个补丁：语言检测是运行时按系统区域判断的，
+  不是版本属性。
 - **无音频设备时会 FATAL —— 已修复。** `waveOutOpen` 原本在 SDL 打不开
   播放设备时直接 `FatalF`；Windows 的真实语义是返回
   `MMSYSERR_NODRIVER(6)`，Miles 静音运行，游戏弹"不能初始化声音设备，

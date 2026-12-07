@@ -42,6 +42,28 @@ DirectSound and Storm. The release ships only reFrozen's own tools (the recompil
 the native installer): the game is installed and recompiled on your Mac, from your own copy. See
 [How it works](docs/how-it-works.md).
 
+## Linux
+
+Linux 版在 x86-64 与 arm64 上**原生编译**，不需要 Wine，也不做交叉编译：安装器用
+你自己的 1.26a 副本，重编译器把它的代码提升成 C++，最终链接到 SDL3 的 Vulkan
+后端。中文版 1.26a 需要额外一步——游戏启动时会比对系统语言 ID（`0x804` /
+`0x1004` / `0xC04`），在非中文区域上会弹框并在应答后退出；安装器会在 lift
+之前自动对 `Game.dll` 打好这个补丁（自动备份，可还原）。
+
+依赖、精确的 VC++ 2005 CRT 要求、验收脚本与已知限制，见
+[`docs/linux-port.md`](docs/linux-port.md)。
+
+```sh
+sudo apt install build-essential cmake ninja-build pkg-config clang \
+  libsdl3-dev libvulkan-dev vulkan-tools mesa-vulkan-drivers \
+  libstorm-dev glslang-dev libavformat-dev libavcodec-dev libswscale-dev
+
+scripts/linux/fetch_crt.sh
+scripts/linux/install.sh --roc <RoC 目录> --tft <TFT 目录> \
+  --patch <1.26a 补丁 exe> --owner "<你的名字>"
+scripts/run_attempt.sh first-run 30        # 30 秒启动探针，看是否到达 GameMain
+```
+
 ## Contributing and security
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, as described in
