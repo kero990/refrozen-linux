@@ -122,7 +122,7 @@ for ((i = 1; i <= N; i++)); do
   t0=$SECONDS
   pid=""
   while [ -z "$pid" ] && kill -0 "$runner" 2>/dev/null; do
-    pid=$(pgrep -n -f "$ROOT/build/main/refrozen" || true)
+    pid=$(pgrep -n -f "$RF_EXE" || true)
     sleep 0.5
   done
   observer=""

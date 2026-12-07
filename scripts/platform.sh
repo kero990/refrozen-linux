@@ -3,11 +3,12 @@
 #
 # Exports RF_PLATFORM (macos|linux), RF_ARCH (x86_64|arm64), RF_ROOT,
 # RF_PYTHON, RF_CC, RF_CXX, RF_LLVM_ROOT, RF_LLVM_BIN, RF_STORM_CFLAGS,
-# RF_STORM_LIBS, RF_STORM_SOURCE, RF_CMAKE_PRESET, RF_RECOMP_BUILD_DIR.
+# RF_STORM_LIBS, RF_STORM_SOURCE, RF_CMAKE_PRESET, RF_RECOMP_BUILD_DIR,
+# RF_BUILD_DIR, RF_EXE.
 #
 # Every value can be overridden from the environment before sourcing:
 #   PYTHON, CC, CXX, LLVM_ROOT, STORM_ROOT, STORM_CFLAGS, STORM_LIBS,
-#   CMAKE_PRESET, RECOMP_URL.
+#   CMAKE_PRESET, RECOMP_URL, RF_BUILD_DIR.
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   echo "platform.sh must be sourced, not executed" >&2
   exit 1
@@ -145,6 +146,18 @@ fi
 RF_CMAKE_PRESET="${CMAKE_PRESET:-debug}"
 RF_RECOMP_BUILD_DIR="$RF_ROOT/tools/x86recomp/out/build/$RF_CMAKE_PRESET"
 RF_RECOMP_URL="${RECOMP_URL:-https://github.com/JTM-rootstorm/x86recomp.git}"
+
+# The game's own build tree. macOS follows the upstream convention (build/main);
+# Linux builds go to build/linux so both can coexist in one working copy.
+# Scripts must use $RF_EXE rather than hardcoding either path.
+if [ -z "${RF_BUILD_DIR:-}" ]; then
+  if [ "$RF_PLATFORM" = macos ]; then
+    RF_BUILD_DIR="$RF_ROOT/build/main"
+  else
+    RF_BUILD_DIR="$RF_ROOT/build/linux"
+  fi
+fi
+RF_EXE="$RF_BUILD_DIR/refrozen"
 
 # APFS clones on macOS; reflink (CoW when the filesystem supports it) on Linux.
 rf_clone_dir() {

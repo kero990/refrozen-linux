@@ -32,6 +32,8 @@ SDL3 3.4.2 上验证：
 | 完整 `refrozen` 链接（提升后的代码 + 运行时） | 通过 —— 246/246 个目标 |
 | 启动 | 通过 —— **0 个 FATAL**；到达 `GameMain`、`gfx: SDL_GPU (vulkan)`，创建 800x600 后台缓冲 |
 | **M3 主菜单（中文版 1.26a）** | **通过** —— 打语言检测补丁后进入主菜单（版本 1.26.0.6401），3D 背景动画、全部按钮、中文文本正常；无音频时弹出"不能初始化声音设备"提示，点"确定"后继续 |
+| **M3 验收 `scripts/m3_accept.sh 3 60`** | **3/3 通过** —— 每次启动 0 FATAL、无 watchdog 报告、到点仍存活、存下渲染帧；帧内容为完整主菜单、无提示框遮挡 |
+| **M4 菜单交互与渲染** | **通过** —— 主菜单 → 新建档案 → 单人 → 自定义游戏 → Download → 选中 DotA → 取消 → 选项 → 图像 → 焦点移出/移入 → 最小化/还原 → 退出，14 张截图逐张目视核对、退出码 0、0 FATAL。配置见"已知问题：帧率与验收时序"。<br>遗留一处渲染缺陷：图像选项面板的解析度显示为 `8CCxÉCCx16`（应为 `800x600x16`），见下 |
 
 ARM64 Linux 尚未在实机上验证。运行时已包含上游 SwARc 的
 `__linux__ && __aarch64__` 错误上下文分支（补丁 0029），但仍需在 arm64 机器上
@@ -76,7 +78,14 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json ./build/linux/refrozen --g
 ## Linux 侧改动
 
 - `scripts/platform.sh` —— 统一的操作系统/架构/依赖探测；`rf_clone_dir`
-  在 Linux 上使用 reflink 而非 APFS 克隆。
+  在 Linux 上使用 reflink 而非 APFS 克隆。新增 `RF_BUILD_DIR` / `RF_EXE`：
+  macOS 为 `build/main`、Linux 为 `build/linux`，脚本不再各自硬编码构建路径。
+- `scripts/run_attempt.sh` —— 改用 `$RF_EXE`，可执行文件缺失时给出明确报错。
+- `scripts/m4_accept.sh` —— 安装源、地图目录、地图文件名可用
+  `REFROZEN_M4_INSTALL` / `REFROZEN_M4_MAP_DIR` / `REFROZEN_M4_MAP` 覆盖
+  （Linux 上没有 Wine oracle 安装，地图直接取自玩家目录）；新增
+  `REFROZEN_M4_TIME_SCALE`，按帧率比例拉伸路径脚本的时间轴。
+- `scripts/m6_accept.sh` —— 进程查找改用 `$RF_EXE`。
 - 构建脚本不再硬编码 `/opt/homebrew`；Apple `Info.plist` 的嵌入由
   `if(APPLE)` 守卫。
 - `scripts/linux/install.sh` —— 替代 Swift app/DMG 路径的命令行安装器。
@@ -141,7 +150,23 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json ./build/linux/refrozen --g
 - **弹窗文本可能乱码。** 运行时的 `GetACP()` 返回 1252，
   `WideCharToMultiByte` 把中文宽字符转成 `?`，这是 en-US 模型的既定行为。
   仅影响显示，不影响逻辑；如需正确中文需实现代码页 936（GBK）支持。
-- M4–M7（离线 DotA、局域网、打包、回归门禁）尚未在 Linux 上验证。
+- **帧率与验收时序。** lavapipe 软件 Vulkan 在 800x600 下只有 10–16 fps
+  （median 帧间隔 60–70 ms），而作者验收用的 M1 是 178 fps（5.6 ms）。
+  菜单的过渡动画按呈现帧推进，于是脚本里"隔 3 秒按键"在低帧率主机上会
+  落在过渡中间被游戏丢弃：实测 `m4_accept.sh` 用原始时间轴时，`sp2` 是一张
+  过渡中的空帧、`main2`/`options`/`video` 仍停在单人模式菜单（脚本只检查
+  文件是否存在，因此照样报 PASS），一次运行还丢过 `unfocused` 截图——**验收
+  脚本的 PASS 不等于画面正确，M4 必须逐张目视**。改用
+  `REFROZEN_M4_TIME_SCALE=4` 后 14 张截图全部正确。这是主机算力差异，不是
+  移植缺陷；有真实 GPU 的 Linux 上比例会小得多。
+- **图像选项的解析度数字字形错误。** 视频设置面板里 `800x600x16` 显示为
+  `8CCxÉCCx16`（`0`→`C`、`6`→`É`），而同一界面的中文标签、`1.0` 亮度值、
+  地图列表与主菜单文本均正常。像是该面板字号下的字形索引映射问题，
+  尚未定位；不影响交互逻辑。
+- **`DecodePointer`/`EncodePointer` 未实现。** 启动阶段 `GetProcAddress`
+  对二者反复返回 NULL 并各打一条警告（约 120 行），日志被刷长。不影响运行，
+  但会淹没 `REFROZEN_FPS_REPORT` 之类的诊断输出。
+- M5–M7（离线完整对局、AI 长局、局域网、打包）尚未在 Linux 上验证。
 
 ## 交互验收（由你实际操作）
 
@@ -193,13 +218,43 @@ import -window root /tmp/rf_menu.png     # 应为主菜单，无提示框
 注意：Xvfb 与游戏必须在**同一条 shell 命令**里启动和收尾——WSL1 会话结束时
 后台进程会被清理，分多次调用会导致窗口失效（xdotool 报 BadWindow）。
 
-请依次确认并反馈：
+### 自动化验收（M3 / M4）
 
-1. 是否直接进入主菜单（M3），背景 3D 动画、按钮、中文文本是否正常。
-2. 如弹出"不能初始化声音设备，声音将被取消"，点"确定"后是否继续。
-3. 主菜单的纹理、雾效、字体是否明显异常（花屏、纯黑、缺字、颜色错误）。
-4. 如愿意继续，尝试进入一场自定义游戏或载入已有录像，观察能否进入游戏内
-   画面；这一步用于覆盖 M4–M7 的起始路径。
+M3 与 M4 已全部脚本化，不再是手点。两者都需要一个 X 显示（Xvfb 即可）和
+游戏目录环境变量：
+
+```sh
+Xvfb :80 -screen 0 800x600x24 -nolisten tcp -ac >/tmp/x80.log 2>&1 &
+export DISPLAY=:80 VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
+  SDL_VIDEODRIVER=x11 REFROZEN_WATCHDOG_SECS=0 \
+  REFROZEN_GAME_DIR=/root/war3-126a-install
+
+# M3：3 次启动各 60 秒，0 FATAL、无 watchdog、到点存活、有帧
+scripts/m3_accept.sh 3 60
+
+# M4：14 步菜单路径，逐张截图落盘
+REFROZEN_M4_INSTALL=/root/war3-126a-install \
+REFROZEN_M4_MAP_DIR=/root/rf-maps \
+REFROZEN_M4_MAP=DotA_v6.83g_LoD_CN.w3x \
+REFROZEN_M4_TIME_SCALE=4 \
+  scripts/m4_accept.sh 1 110
+```
+
+`REFROZEN_M4_TIME_SCALE` 必须按主机帧率调：本机只有 10–16 fps（软件
+Vulkan），用 4 才稳定；有真实 GPU 的机器上可先用 1 试。判据和原因见
+"已知问题：帧率与验收时序"。
+
+**脚本 PASS 只保证"截图都存下来了"，不保证画面内容正确。** M4 必须把
+`game/attempts/m4-accept-*/shots/*.bmp` 逐张看一眼，重点核对
+`main2`/`options`/`video` 是否真的到了对应界面。
+
+### 仍需人眼判断的部分
+
+1. 渲染细节是否符合预期（雾效、纹理过滤、字形），例如"图像选项"里的
+   解析度数字字形，见已知问题。
+2. 进入一场自定义游戏或载入录像（M5 起步路径）；WSL1 上帧率和算力不足，
+   这部分建议放到原生 Linux 机器上做。
+3. ARM64 实机的构建与运行结果。
 
 **不要**跳过语言检测补丁直接跑：中文版会弹语言提示框并在应答后退出。
 如果游戏安装目录里的 `Game.dll` 是原生未打补丁的版本，可手动执行：
