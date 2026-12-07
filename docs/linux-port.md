@@ -1,32 +1,44 @@
-# Linux port (work in progress)
+# Linux 移植（进行中）
 
-This branch adds Linux host support to reFrozen. The macOS path is unchanged;
-all host detection lives in `scripts/platform.sh` and every Apple-only behaviour
-is behind an `#if defined(__APPLE__)` guard.
+本分支为 reFrozen 增加 Linux 宿主支持。macOS 路径保持不变：所有宿主探测集中在
+`scripts/platform.sh`，所有仅 Apple 可用的行为都放在 `#if defined(__APPLE__)`
+守卫内。
 
-## Validated state
+本文档以及本次移植新增的说明性内容均使用中文书写。
 
-Verified on Ubuntu 26.04 (x86-64, kernel 4.4 WSL1), clang 21, CMake 4.2,
-SDL3 3.4.2, on 2026-12-07:
+## 分工约定
 
-| Step | Result |
+- 非交互环节（依赖检查、补丁应用、编译、静态门禁、lift、启动探针、
+  日志收集）由自动化脚本完成，我负责执行与诊断。
+- 需要图形交互的环节（弹窗点击、主菜单目视、画面比对、游戏内操作）
+  由你在实际显示器上完成。Xvfb / 无头环境下 SDL 消息框是独立 surface，
+  无法用 `xdotool` 或截屏工具可靠操作，因此这部分不以自动化结果为准。
+- 每次需要你介入时，我会给出明确的命令、预期现象和需要反馈的信息；
+  你只需按步骤操作并把截图或现象发回即可。
+
+## 已验证状态
+
+2026-12-07 在 Ubuntu 26.04（x86-64，内核 4.4 WSL1）、clang 21、CMake 4.2、
+SDL3 3.4.2 上验证：
+
+| 步骤 | 结果 |
 |---|---|
-| Static gate (`scripts/check_linux_port.sh`) | PASS |
-| 30 runtime patches apply clean to pinned x86recomp | PASS |
-| x86recomp build (runtime, lifter, SoftFloat, shaders, tests) | 70/70 built |
-| Upstream C++ tests (ctest) | 21/22 passed; `guest_alloc` **timed out on WSL1 only** (see below) |
-| `scripts/linux/fetch_crt.sh` | PASS — exact CRT SHA-1 verified |
-| `scripts/lift.sh` on a 1.26a install | PASS — **94,560 functions, 2,827,564 instructions, 242 C++ files** (matches the author's recorded numbers) |
-| Full `refrozen` link (lifted code + runtime) | PASS — 246/246 targets |
-| Launch | PASS — **0 FATAL**; reaches `GameMain`, `gfx: SDL_GPU (vulkan)`, 800x600 back buffer created (see Known issues) |
+| 静态门禁（`scripts/check_linux_port.sh`） | 通过 |
+| 30 个运行时补丁干净应用到固定版本 x86recomp | 通过 |
+| x86recomp 工具链构建（运行时、lifter、SoftFloat、着色器、测试） | 70/70 成功 |
+| 上游 C++ 测试（ctest） | 21/22 通过；`guest_alloc` **仅在 WSL1 上超时**（见下文） |
+| `scripts/linux/fetch_crt.sh` | 通过 —— 已校验精确 CRT 的 SHA-1 |
+| `scripts/lift.sh`（针对 1.26a 安装） | 通过 —— **94,560 个函数、2,827,564 条指令、242 个 C++ 文件**（与作者记录的数字一致） |
+| 完整 `refrozen` 链接（提升后的代码 + 运行时） | 通过 —— 246/246 个目标 |
+| 启动 | 通过 —— **0 个 FATAL**；到达 `GameMain`、`gfx: SDL_GPU (vulkan)`，创建 800x600 后台缓冲（见已知问题） |
 
-ARM64 Linux is **not** yet tested on real hardware. The runtime already contains
-the upstream SwARc `__linux__ && __aarch64__` fault-context branch (patch 0029),
-but SDL3 3.4+, Vulkan and the same build steps still need an arm64 run.
+ARM64 Linux 尚未在实机上验证。运行时已包含上游 SwARc 的
+`__linux__ && __aarch64__` 错误上下文分支（补丁 0029），但仍需在 arm64 机器上
+按相同步骤跑通 SDL3 3.4+、Vulkan 和完整构建。
 
-## Building
+## 构建
 
-Dependencies (Debian/Ubuntu):
+依赖（Debian/Ubuntu）：
 
 ```sh
 sudo apt install python3 cmake ninja-build clang llvm-21-dev glslang-tools \
@@ -35,80 +47,96 @@ sudo apt install python3 cmake ninja-build clang llvm-21-dev glslang-tools \
   imagemagick
 ```
 
-Then, from a Warcraft III 1.26a install you own:
+然后，在你自己拥有的 Warcraft III 1.26a 安装目录上执行：
 
 ```sh
-scripts/linux/install.sh --roc <RoC installer> --tft <TFT installer> \
-  --patch <War3TFT_126a_English.exe> --owner <name>
-# or, with an install already prepared:
-scripts/setup_tools.sh && scripts/lift.sh <install dir>
+scripts/linux/install.sh --roc <RoC 安装包> --tft <TFT 安装包> \
+  --patch <War3TFT_126a_English.exe> --owner <所有者名称>
+# 或者，对已经准备好的安装目录：
+scripts/setup_tools.sh && scripts/lift.sh <安装目录>
 cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build build/linux
 ```
 
-`platform.sh` auto-detects LLVM, compilers, StormLib and Python; override with
-`LLVM_ROOT`, `CC`/`CXX`, `STORM_ROOT`, `PYTHON`, `CMAKE_PRESET`. If GitHub is
-unreachable at CMake configure time, place Berkeley SoftFloat and Zydis (with
-the `zycore` submodule) under `deps/softfloat` and `deps/zydis`, or point
-`SOFTFLOAT_SRC` / `ZYDIS_SRC` at local clones.
+`platform.sh` 会自动探测 LLVM、编译器、StormLib 和 Python；可用
+`LLVM_ROOT`、`CC`/`CXX`、`STORM_ROOT`、`PYTHON`、`CMAKE_PRESET` 覆盖。
+如果 CMake 配置阶段无法访问 GitHub，请把 Berkeley SoftFloat 和 Zydis
+（含 `zycore` 子模块）放到 `deps/softfloat`、`deps/zydis`，或者用
+`SOFTFLOAT_SRC` / `ZYDIS_SRC` 指向本地克隆。
 
-On Linux the host graphics backend is **Vulkan via SDL_GPU** (the game still
-uses its own OpenGL renderer, translated by the runtime). A software Vulkan
-driver such as Mesa lavapipe works for verification:
+Linux 宿主图形后端是 **通过 SDL_GPU 使用 Vulkan**（游戏仍使用自带的
+OpenGL 渲染器，由运行时翻译）。验证时可以使用 Mesa lavapipe 这类软件
+Vulkan 驱动：
 
 ```sh
-VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json ./build/linux/refrozen --game <install>
+VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json ./build/linux/refrozen --game <安装目录>
 ```
 
-## What changed for Linux
+## Linux 侧改动
 
-- `scripts/platform.sh` — shared OS/arch/dependency detection; `rf_clone_dir`
-  uses reflink on Linux instead of APFS clones.
-- Build scripts no longer hardcode `/opt/homebrew`; Apple `Info.plist`
-  embedding is guarded by `if(APPLE)`.
-- `scripts/linux/install.sh` — CLI installer replacing the Swift app/DMG path.
-- Patch 0029 — aarch64 fault context backport, F11/Alt+Enter fullscreen on
-  non-macOS, Apple guard on the fullscreen-spaces hint.
-- Patch 0030 — the Winsock HLE uses kqueue unconditionally; on Linux this is
-  now an epoll abstraction with equivalent one-shot semantics, plus
-  `MSG_NOSIGNAL` for `SO_NOSIGPIPE`, a `SO_LINGER_SEC` alias and a guarded
-  `sin_len` (all BSD-only constructs).
-- `tests/testenv.py` + test scripts — portable compiler paths, `.so` names,
-  skips for Swift/Vision/Wine/APFS-only tests.
-- `.github/workflows/linux-port.yml` — static gate on x86-64 and arm64 runners.
+- `scripts/platform.sh` —— 统一的操作系统/架构/依赖探测；`rf_clone_dir`
+  在 Linux 上使用 reflink 而非 APFS 克隆。
+- 构建脚本不再硬编码 `/opt/homebrew`；Apple `Info.plist` 的嵌入由
+  `if(APPLE)` 守卫。
+- `scripts/linux/install.sh` —— 替代 Swift app/DMG 路径的命令行安装器。
+- 补丁 0029 —— 回填 aarch64 错误上下文；非 macOS 增加 F11/Alt+Enter
+  全屏；全屏 spaces 提示加 Apple 守卫。
+- 补丁 0030 —— Winsock HLE 原本无条件使用 kqueue；Linux 上改为等价
+  单次触发语义的 epoll 抽象，并将 `SO_NOSIGPIPE` 改为 `MSG_NOSIGNAL`、
+  加入 `SO_LINGER_SEC` 别名、为 BSD 专用的 `sin_len` 加守卫。
+- `tests/testenv.py` 与测试脚本 —— 可移植的编译器路径、`.so` 扩展名、
+  跳过 Swift/Vision/Wine/APFS 专用测试。
+- `.github/workflows/linux-port.yml` —— x86-64 与 arm64 runner 上的静态门禁。
 
-## Known issues
+## 已知问题
 
-- **Runtime data sensitivity — resolved.** The pinned symbols were produced
-  from the author's exact 1.26a install, including its `msvcr80.dll`. A locally
-  assembled install with another 8.0.50727 build (e.g. the ones in WinSxS)
-  lifts successfully but traps in `memcpy` on jump-table target `781450F8`:
-  the pin's Ghidra map expects a table at `78145095`, but that build has a
-  different table at `78145034`. This is a data/symbol mismatch, not a
-  Linux-specific fault. The required CRT is the freely redistributable
-  **VC++ 2005 SP1 CRT, 8.0.50727.762 (x86), SHA-1
-  `9fd3a7f0522d36c2bf0e64fc510c6eea3603b564`** (MD5
-  `e4fece18310e23b1d8fee993e35e7a6f`). `scripts/linux/fetch_crt.sh` verifies or
-  downloads it; `install.sh` runs it automatically. With the correct file the
-  lift produces exactly the author's numbers — 94,560 functions /
-  2,827,564 instructions / 242 generated files.
-- **`guest_alloc` test timeout on WSL1.** The test exercises a 4 GiB guest
-  arena; the WSL1 memory-translation layer makes the repeated large mappings
-  exceed ctest's 300 s limit. The same test should be re-run on a native Linux
-  kernel before treating it as a regression.
-- **Case-sensitive filesystems.** Installers ship `Game.dll` / `War3.exe`;
-  `scripts/lift.sh` now resolves the pinned lowercase names case-insensitively.
-- **Rendering parity is unverified.** reFrozen tuned texel precision, fog and
-  anisotropy against Metal. The Vulkan path builds, but visual comparison
-  against macOS screenshots is still outstanding.
-- **Startup dialog blocks the menu in Xvfb.** With the correct CRT the guest
-  reaches `GameMain`, initialises SDL_GPU/Vulkan and shows one game-own
-  `MessageBoxA` ("Warcraft III: ... Windows?"), then waits for a click. In the
-  WSL1 Xvfb session SDL's message box is a separate surface: `import -window
-  root` captures only black and `xdotool key Return` does not reach it. On a
-  real display this is a single click; M3's menu has not been visually confirmed
-  here. `REFROZEN_BACKGROUND=1` auto-answers the dialog but skips window
-  creation and trips a separate gfx fault in this build, so it is not a
-  substitute for the interactive run.
-- M4–M7 (offline DotA, LAN, packaging, regression gate) are not validated on
-  Linux.
+- **运行时数据敏感性 —— 已解决。** 固定符号来自作者那份精确的 1.26a
+  安装（含其 `msvcr80.dll`）。用另一个 8.0.50727 build（例如 WinSxS 里的
+  版本）自行拼装的安装可以成功 lift，但会在跳转表目标 `781450F8` 处的
+  `memcpy` 中陷入：pin 的 Ghidra 映射预期 `78145095` 处有表，而该 build
+  在 `78145034` 处有不同的表。这是数据/符号不匹配，不是 Linux 专有故障。
+  所需的 CRT 是可自由分发的
+  **VC++ 2005 SP1 CRT，8.0.50727.762（x86），SHA-1
+  `9fd3a7f0522d36c2bf0e64fc510c6eea3603b564`**（MD5
+  `e4fece18310e23b1d8fee993e35e7a6f`）。`scripts/linux/fetch_crt.sh`
+  负责校验或下载它，`install.sh` 会自动调用。使用正确文件后，lift 结果与
+  作者数字完全一致 —— 94,560 个函数 / 2,827,564 条指令 / 242 个生成文件。
+- **`guest_alloc` 测试在 WSL1 上超时。** 该测试申请 4 GiB 客户机地址空间；
+  WSL1 的内存转换层使反复的大块映射超过 ctest 的 300 秒限制。在原生 Linux
+  内核上重跑该测试后，才能判断它是否真的是回归。
+- **大小写敏感的文件系统。** 安装包提供 `Game.dll` / `War3.exe`；
+  `scripts/lift.sh` 现在会以不区分大小写的方式解析固定名称。
+- **渲染一致性未验证。** reFrozen 针对 Metal 调整过纹理精度、雾和各向异性。
+  Vulkan 路径可以构建，但尚未与 macOS 截图做视觉比对。
+- **启动对话框在 Xvfb 下阻断菜单。** 使用正确 CRT 后，guest 能到达
+  `GameMain`、初始化 SDL_GPU/Vulkan，并弹出一个游戏自身的
+  `MessageBoxA`（"Warcraft III: ... Windows?"），随后等待点击。在 WSL1 的
+  Xvfb 会话中，SDL 消息框是独立 surface：`import -window root` 只能截到黑屏，
+  `xdotool key Return` 也送不到它。在真实显示器上这只是一次点击；M3 菜单
+  目前尚未在此环境中目视确认。`REFROZEN_BACKGROUND=1` 会自动应答该对话框，
+  但会跳过窗口创建并在当前构建中触发另一个 gfx 故障，因此不能代替交互运行。
+- M4–M7（离线 DotA、局域网、打包、回归门禁）尚未在 Linux 上验证。
+
+## 交互验收（由你实际操作）
+
+以下命令在 WSL 中运行；请把 `<安装目录>` 替换为实际的 1.26a 安装路径，
+路径含空格或中文时务必加引号。若使用 Windows 上的 X server（VcXsrv/Xming），
+先启动它并让 `DISPLAY` 指向对应编号；原生 Linux 桌面通常直接用 `:0`。
+
+```sh
+cd /mnt/e/temp/refrozen-linux
+export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
+DISPLAY=:0 ./build/linux/refrozen --game "<安装目录>"
+```
+
+请依次确认并反馈：
+
+1. 是否弹出标题类似 "Warcraft III: ... Windows?" 的对话框；点击确认后
+   程序是否继续，而不是退出或卡死。
+2. 是否进入主菜单（M3）；把主菜单截图发回。
+3. 主菜单的纹理、雾效、字体是否明显异常（花屏、纯黑、缺字、颜色错误）。
+4. 如愿意继续，尝试进入一场自定义游戏或载入已有录像，观察能否进入游戏内
+   画面；这一步用于覆盖 M4–M7 的起始路径。
+
+不要使用 `REFROZEN_BACKGROUND=1` 替代上述交互运行：它会跳过窗口创建，
+无法验证真实显示路径。
