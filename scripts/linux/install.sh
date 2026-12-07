@@ -69,6 +69,16 @@ if [ "$SKIP_INSTALL" -eq 0 ]; then
     --out "$RF_ROOT/game/native-install" --owner "$OWNER" "${verify_arg[@]}"
 fi
 
+# The pinned symbols require the exact VC++ 2005 CRT build the author lifted.
+# The game install itself does not ship it, and other 8.0.50727 builds make
+# the lifted CRT trap at startup. Always verify (and fetch if missing).
+if [ -f "$RF_ROOT/game/native-install/msvcr80.dll" ]; then
+  "$RF_ROOT/scripts/linux/fetch_crt.sh" --out "$RF_ROOT/game/native-install" \
+    "$RF_ROOT/game/native-install/msvcr80.dll"
+else
+  "$RF_ROOT/scripts/linux/fetch_crt.sh" --out "$RF_ROOT/game/native-install"
+fi
+
 if [ "$SKIP_BUILD" -eq 0 ]; then
   "$RF_ROOT/scripts/setup_tools.sh"
   "$RF_ROOT/scripts/lift.sh"

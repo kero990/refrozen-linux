@@ -78,12 +78,19 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json ./build/linux/refrozen --g
 
 ## Known issues
 
-- **Runtime data sensitivity.** The pinned symbols were produced from the
-  author's 1.26a install. A locally assembled install using a different
-  `msvcr80.dll` build lifts successfully but can trap on an internal jump-table
-  target in `memcpy` (`781450F8`, inside `f_78145020`). This is a data/symbol
-  mismatch, not a Linux-specific fault; use the installer path to reproduce the
-  exact 1.26a binaries.
+- **Runtime data sensitivity — resolved.** The pinned symbols were produced
+  from the author's exact 1.26a install, including its `msvcr80.dll`. A locally
+  assembled install with another 8.0.50727 build (e.g. the ones in WinSxS)
+  lifts successfully but traps in `memcpy` on jump-table target `781450F8`:
+  the pin's Ghidra map expects a table at `78145095`, but that build has a
+  different table at `78145034`. This is a data/symbol mismatch, not a
+  Linux-specific fault. The required CRT is the freely redistributable
+  **VC++ 2005 SP1 CRT, 8.0.50727.762 (x86), SHA-1
+  `9fd3a7f0522d36c2bf0e64fc510c6eea3603b564`** (MD5
+  `e4fece18310e23b1d8fee993e35e7a6f`). `scripts/linux/fetch_crt.sh` verifies or
+  downloads it; `install.sh` runs it automatically. With the correct file the
+  lift produces exactly the author's numbers — 94,560 functions /
+  2,827,564 instructions / 242 generated files.
 - **`guest_alloc` test timeout on WSL1.** The test exercises a 4 GiB guest
   arena; the WSL1 memory-translation layer makes the repeated large mappings
   exceed ctest's 300 s limit. The same test should be re-run on a native Linux
