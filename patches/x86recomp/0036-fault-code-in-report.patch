@@ -1,0 +1,51 @@
+diff --git a/src/runtime/dispatch.cpp b/src/runtime/dispatch.cpp
+index 00a4af8..c058577 100644
+--- a/src/runtime/dispatch.cpp
++++ b/src/runtime/dispatch.cpp
+@@ -242,6 +242,25 @@ extern thread_local int t_hle_depth;
+ }
+ 
+ namespace {
++
++// Why the kernel refused the access: an alignment fault (BUS_ADRALN) and an
++// unmapped address (SEGV_MAPERR) mean very different bugs -- unaligned guest
++// atomics only fault on hosts like AArch64 -- so name it in the report.
++const char* FaultCode(int sig, int code) {
++  if (sig == SIGBUS) {
++    switch (code) {
++      case BUS_ADRALN: return "BUS_ADRALN, misaligned access";
++      case BUS_ADRERR: return "BUS_ADRERR, no such physical address";
++      case BUS_OBJERR: return "BUS_OBJERR, object-specific hardware error";
++      default: return "BUS_?";
++    }
++  }
++  switch (code) {
++    case SEGV_MAPERR: return "SEGV_MAPERR, address not mapped";
++    case SEGV_ACCERR: return "SEGV_ACCERR, no permission for the access";
++    default: return "SEGV_?";
++  }
++}
+ // Faults can nest: an exception filter may itself touch a not-yet-paged
+ // page (an archive decompressor may). Windows dispatches a nested
+ // exception; so do we, up to a sanity limit.
+@@ -303,14 +322,16 @@ void FaultHandler(int sig, siginfo_t* si, void* uc) {
+     const char* caller = fc.caller && dladdr(reinterpret_cast<void*>(fc.caller), &di) && di.dli_sname
+                              ? di.dli_sname : "?";
+     std::snprintf(buf, sizeof buf,
+-                  "%s: guest memory fault at guest %08lX (%s); host pc %p, caller %s",
+-                  sig == SIGSEGV ? "SIGSEGV" : "SIGBUS", static_cast<unsigned long>(a - base), why,
++                  "%s (%s): guest memory fault at guest %08lX (%s); host pc %p, caller %s",
++                  sig == SIGSEGV ? "SIGSEGV" : "SIGBUS", FaultCode(sig, si->si_code),
++                  static_cast<unsigned long>(a - base), why,
+                   reinterpret_cast<void*>(fc.pc), caller);
+     FatalReport(buf);
+   } else
+     n = std::snprintf(buf, sizeof buf,
+-                      "FATAL: %s: host fault at %p (runtime bug)\n",
+-                      sig == SIGSEGV ? "SIGSEGV" : "SIGBUS", si->si_addr);
++                      "FATAL: %s (%s): host fault at %p (runtime bug)\n",
++                      sig == SIGSEGV ? "SIGSEGV" : "SIGBUS", FaultCode(sig, si->si_code),
++                      si->si_addr);
+   (void)!write(2, buf, size_t(n));
+   char name[32] = "?";
+   pthread_getname_np(pthread_self(), name, sizeof name);
