@@ -108,13 +108,19 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json ./build/linux/refrozen --g
   `scripts/lift.sh` 现在会以不区分大小写的方式解析固定名称。
 - **渲染一致性未验证。** reFrozen 针对 Metal 调整过纹理精度、雾和各向异性。
   Vulkan 路径可以构建，但尚未与 macOS 截图做视觉比对。
-- **启动对话框在 Xvfb 下阻断菜单。** 使用正确 CRT 后，guest 能到达
-  `GameMain`、初始化 SDL_GPU/Vulkan，并弹出一个游戏自身的
-  `MessageBoxA`（"Warcraft III: ... Windows?"），随后等待点击。在 WSL1 的
-  Xvfb 会话中，SDL 消息框是独立 surface：`import -window root` 只能截到黑屏，
-  `xdotool key Return` 也送不到它。在真实显示器上这只是一次点击；M3 菜单
-  目前尚未在此环境中目视确认。`REFROZEN_BACKGROUND=1` 会自动应答该对话框，
-  但会跳过窗口创建并在当前构建中触发另一个 gfx 故障，因此不能代替交互运行。
+- **启动后弹窗应答即退出（未定位的启动 bug）。** 用正确 CRT，guest 能到达
+  `GameMain`、初始化 SDL_GPU/Vulkan、创建 800x600 后台缓冲，然后弹出一个
+  游戏自身的 `MessageBoxA`（`type=0`，MB_OK 单按钮）。用 `Xvfb -ac -nolisten
+  tcp` 时该弹窗可被 `import -window root` 清晰截到，也可用 `xdotool click`
+  点击；`REFROZEN_BACKGROUND=1` 会自动应答。但**无论点击还是自动应答，应答后
+  游戏都走 CRT 正常退出流程**（TRACE 显示 `ExitProcess(0) from 78131720`，
+  即 `main` 返回），不进入主菜单，`SHOT_EVERY` 一帧都存不到。这与上游 macOS 的
+  M3 验收不一致 —— 上游同样的弹窗（"Unable to initialize base sound
+  services, sound is disabled"）应答后会继续到主菜单。弹窗文本在本机显示为
+  `????????III?????????Windows?`：运行时的 `GetACP()` 硬编码返回 1252，
+  `WideCharToMultiByte` 把中文宽字符转成 `?`，这是 UnicodeToCp1252 的既定行为
+  （en-US 模型），仅是显示乱码，不是退出的直接原因。此问题与显示/Xvfb 无关，
+  是 Linux 启动路径上真正的待修 bug。
 - M4–M7（离线 DotA、局域网、打包、回归门禁）尚未在 Linux 上验证。
 
 ## 交互验收（由你实际操作）
@@ -135,10 +141,27 @@ export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
 DISPLAY=:0 /root/refrozen-linux/build/linux/refrozen --game /root/war3-126a-install
 ```
 
-本机是 WSL1，没有内置图形服务，Windows 侧也未安装 X server；使用 `DISPLAY=:0`
-前需先在 Windows 启动 VcXsrv/Xming 等 X server，或采用其他显示方案。Xvfb 无头
-模式可用于自动化探针（已验证 0 FATAL、到达游戏自身的 MessageBox），但消息框
-无法用键盘/截屏交互，因此主菜单目视验收仍需真实显示。
+本机是 WSL1，没有内置图形服务，Windows 侧也未安装 X server，**不需要也不必
+安装**——参考之前 Montezuma 的成熟流程，交互验收一律用 Xvfb + xdotool +
+`import` 全自动完成（`/root/mz/` 下留有整套脚本可作范例：`realclick.sh`、
+`menu_click.sh`、`shots.sh`）。关键参数是 Xvfb 必须带 `-ac -nolisten tcp`，
+否则 SDL 消息框截不到。一个自检脚本示例：
+
+```sh
+Xvfb :76 -screen 0 800x600x24 -nolisten tcp -ac >/tmp/x76.log 2>&1 &
+export DISPLAY=:76 VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
+  SDL_VIDEODRIVER=x11 REFROZEN_WATCHDOG_SECS=0
+./build/linux/refrozen --game /root/war3-126a-install >/tmp/rf.log 2>&1 &
+sleep 12
+import -window root before.png          # 能看到弹窗和 OK 按钮（约 400,230）
+xdotool mousemove 400 230 click 1       # 点 OK
+sleep 6
+import -window root after.png
+tail /tmp/rf.log
+```
+
+注意：Xvfb 与游戏必须在**同一条 shell 命令**里启动和收尾——WSL1 会话结束时
+后台进程会被清理，分多次调用会导致窗口失效（xdotool 报 BadWindow）。
 
 请依次确认并反馈：
 
