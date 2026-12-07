@@ -67,6 +67,28 @@ cmake --build build/linux
 （含 `zycore` 子模块）放到 `deps/softfloat`、`deps/zydis`，或者用
 `SOFTFLOAT_SRC` / `ZYDIS_SRC` 指向本地克隆。
 
+### LLVM：只为了 demangler，但路径不能猜
+
+`dbghelp` 的 `UnDecorateSymbolName` 建在 LLVM 的 Microsoft demangler 上，所以
+工具链需要一个带 `include/llvm/Demangle/Demangle.h` 且能链接
+`llvm::microsoftDemangle` 的 LLVM。原来 `RECOMP_LLVM_ROOT` 在非 Apple 平台写死为
+`/usr/lib/llvm/22`，而 Debian/Ubuntu 的布局是同级目录 `/usr/lib/llvm-21`（没有
+`/usr/lib/llvm/` 这一层），直接跑 `cmake` 就会报：
+
+```
+CMake Error at tools/x86recomp/CMakeLists.txt:297 (find_library):
+  Could not find RECOMP_LLVM_DEMANGLE using the following names: libLLVMDemangle.a
+```
+
+补丁 0033 改成自动探测：先看显式传入的 `RECOMP_LLVM_ROOT`，再用与编译器同版本的
+`llvm-config --prefix`，最后扫 `/usr/lib/llvm-*`、`/opt/homebrew/opt/llvm*`、
+`/usr/local/opt/llvm*` 等常见位置。每个候选都要真的把 `llvm::microsoftDemangle`
+链接通过才接受——静态 `libLLVMDemangle.a` 优先，只提供单体 `libLLVM-<ver>.so`
+的发行版会退回到共享库（该库导出同名符号，运行时按 SONAME 解析）。都找不到时
+配置会列出试过的全部路径，并提示装 `llvm-<与编译器同主版本>-dev`。
+`install.sh` 仍然会把 `platform.sh` 探测到的路径作为 `-DRECOMP_LLVM_ROOT` 传进去，
+两条路一致。
+
 Linux 宿主图形后端是 **通过 SDL_GPU 使用 Vulkan**（游戏仍使用自带的
 OpenGL 渲染器，由运行时翻译）。验证时可以使用 Mesa lavapipe 这类软件
 Vulkan 驱动：

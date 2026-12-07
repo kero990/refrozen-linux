@@ -1,0 +1,151 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index fc709d5..a8d0fba 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -16,13 +16,10 @@ find_package(PkgConfig REQUIRED)
+ # ffmpeg (LGPL, linked dynamically): MP3 for Miles streams, Bink movies.
+ pkg_check_modules(FFMPEG IMPORTED_TARGET
+   libavformat libavcodec libavutil libswscale)
+-if(APPLE)
+-  set(_llvm_default "/opt/homebrew/opt/llvm@22")  # Homebrew
+-else()
+-  set(_llvm_default "/usr/lib/llvm/22")
+-endif()
+-set(RECOMP_LLVM_ROOT "${_llvm_default}" CACHE PATH
+-    "LLVM install with include/llvm/Demangle and libLLVMDemangle.a in lib64 or lib")
++# LLVM, for the Microsoft demangler behind dbghelp (probed next to that target):
++# leave empty to auto-detect, or point at an install root.
++set(RECOMP_LLVM_ROOT "" CACHE PATH
++    "LLVM install providing include/llvm/Demangle and its demangler library")
+ # dxvk-native (d3d9 only, SDL3 WSI) for the D3D7 HLE's d3d9 backend. The
+ # game project sets the default; recomp_d3d7 exists only when it is set.
+ set(DXVK_NATIVE_DIR "" CACHE PATH "dxvk-native install prefix")
+@@ -293,11 +290,124 @@ set_source_files_properties(src/runtime/gl/context.cpp TARGET_DIRECTORY recomp_o
+   PROPERTIES COMPILE_OPTIONS "-O2")
+ 
+ # dbghelp (UnDecorateSymbolName) on LLVM's Microsoft demangler.
++#
++# Only the demangler is needed, but installs disagree about where it lives:
++# Homebrew keeps <prefix>/lib64/libLLVMDemangle.a, Debian and Ubuntu keep
++# /usr/lib/llvm-N/lib/libLLVMDemangle.a (a sibling directory -- there is no
++# /usr/lib/llvm/<N> level), and packagers that build LLVM_LINK_LLVM_DYLIB ship
++# no archives at all. So a root is accepted only when its demangler actually
++# links: probe the header together with every library that could provide the
++# symbol, and take the first combination that works.
++include(CheckCXXSourceCompiles)
++
++set(_rf_llvm_roots "")
++if(RECOMP_LLVM_ROOT)
++  list(APPEND _rf_llvm_roots "${RECOMP_LLVM_ROOT}")
++endif()
++# The llvm-config matching the compiler first: LLVM 21 headers over an LLVM 18
++# archive can compile and then fail to link (or crash on an ABI change).
++set(_rf_llvm_configs "")
++if(CMAKE_CXX_COMPILER_VERSION MATCHES "^([0-9]+)")
++  string(REGEX REPLACE "^0+" "" _rf_llvm_major "${CMAKE_MATCH_1}")
++  list(APPEND _rf_llvm_configs "llvm-config-${_rf_llvm_major}")
++endif()
++list(APPEND _rf_llvm_configs llvm-config)
++foreach(_rf_v RANGE 26 12 -1)
++  list(APPEND _rf_llvm_configs "llvm-config-${_rf_v}")
++endforeach()
++foreach(_rf_cfg IN LISTS _rf_llvm_configs)
++  find_program(_rf_cfg_path "${_rf_cfg}")
++  if(_rf_cfg_path)
++    execute_process(COMMAND "${_rf_cfg_path}" --prefix
++      OUTPUT_VARIABLE _rf_prefix OUTPUT_STRIP_TRAILING_WHITESPACE
++      ERROR_QUIET RESULT_VARIABLE _rf_rc)
++    if(_rf_rc EQUAL 0 AND _rf_prefix)
++      list(APPEND _rf_llvm_roots "${_rf_prefix}")
++      break()
++    endif()
++  endif()
++endforeach()
++file(GLOB _rf_llvm_dirs
++  "/usr/lib/llvm-*" "/usr/lib/llvm/*" "/usr/local/lib/llvm-*"
++  "/opt/homebrew/opt/llvm*" "/usr/local/opt/llvm*" "/opt/llvm*")
++list(APPEND _rf_llvm_roots ${_rf_llvm_dirs})
++list(REMOVE_DUPLICATES _rf_llvm_roots)
++
++set(_rf_llvm_root "")
++set(_rf_llvm_demangle "")
++foreach(_rf_root IN LISTS _rf_llvm_roots)
++  if(NOT EXISTS "${_rf_root}/include/llvm/Demangle/Demangle.h")
++    continue()
++  endif()
++  set(_rf_libs "")
++  foreach(_rf_dir IN ITEMS "${_rf_root}/lib64" "${_rf_root}/lib")
++    foreach(_rf_name IN ITEMS libLLVMDemangle.a libLLVMDemangle.so libLLVMDemangle.dylib)
++      if(EXISTS "${_rf_dir}/${_rf_name}")
++        list(APPEND _rf_libs "${_rf_dir}/${_rf_name}")
++      endif()
++    endforeach()
++  endforeach()
++  if(NOT _rf_libs)
++    # No demangler library of its own (monolithic build): the shared library may
++    # still export the symbol, which the probe below decides.
++    file(GLOB _rf_mono
++      "${_rf_root}/lib/libLLVM-*.so" "${_rf_root}/lib64/libLLVM-*.so"
++      "${_rf_root}/lib/libLLVM*.dylib" "${_rf_root}/lib64/libLLVM*.dylib")
++    set(_rf_libs ${_rf_mono})
++  endif()
++  foreach(_rf_lib IN LISTS _rf_libs)
++    string(MAKE_C_IDENTIFIER "${_rf_root}/${_rf_lib}" _rf_key)
++    set(CMAKE_REQUIRED_INCLUDES "${_rf_root}/include")
++    set(CMAKE_REQUIRED_LIBRARIES "${_rf_lib}")
++    check_cxx_source_compiles([[
++      #include <llvm/Demangle/Demangle.h>
++      int main() {
++        int status = 0;
++        char* s = llvm::microsoftDemangle("?f@@YAXXZ", nullptr, &status,
++                                          llvm::MSDF_None);
++        return (s != nullptr || status != 0) ? 0 : 1;
++      }
++    ]] ${_rf_key})
++    unset(CMAKE_REQUIRED_INCLUDES)
++    unset(CMAKE_REQUIRED_LIBRARIES)
++    if(${_rf_key})
++      set(_rf_llvm_root "${_rf_root}")
++      set(_rf_llvm_demangle "${_rf_lib}")
++      break()
++    endif()
++  endforeach()
++  if(_rf_llvm_demangle)
++    break()
++  endif()
++endforeach()
++
++if(NOT _rf_llvm_demangle)
++  if(_rf_llvm_roots)
++    string(REPLACE ";" "\n    " _rf_tried "${_rf_llvm_roots}")
++  else()
++    set(_rf_tried "(nothing: no LLVM install in the usual locations)")
++  endif()
++  message(FATAL_ERROR
++    "No LLVM providing a usable Microsoft demangler was found.\n"
++    "dbghelp's UnDecorateSymbolName is built on llvm::microsoftDemangle, so the\n"
++    "runtime cannot be compiled without it. Roots tried (header and/or library\n"
++    "missing):\n"
++    "    ${_rf_tried}\n"
++    "Install the development package of the LLVM matching the compiler -- for\n"
++    "${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION} on Debian/Ubuntu that is\n"
++    "    apt install llvm-<same major>-dev\n"
++    "or point CMake at an existing install with\n"
++    "    -DRECOMP_LLVM_ROOT=/path/to/llvm\n"
++    "Compile/link results for each candidate: ${CMAKE_BINARY_DIR}/CMakeFiles/CMakeConfigureLog.yaml")
++endif()
++set(RECOMP_LLVM_ROOT "${_rf_llvm_root}" CACHE PATH
++    "LLVM install providing include/llvm/Demangle and its demangler library"
++    FORCE)
++message(STATUS "LLVM demangler: ${_rf_llvm_demangle}")
++
+ add_library(recomp_dbghelp SHARED src/runtime/hle/dbghelp.cpp)
+-find_library(RECOMP_LLVM_DEMANGLE libLLVMDemangle.a
+-  PATHS "${RECOMP_LLVM_ROOT}/lib64" "${RECOMP_LLVM_ROOT}/lib" NO_DEFAULT_PATH REQUIRED)
+-target_link_libraries(recomp_dbghelp PUBLIC recomp_runtime "${RECOMP_LLVM_DEMANGLE}")
+-target_include_directories(recomp_dbghelp PRIVATE "${RECOMP_LLVM_ROOT}/include")
++target_link_libraries(recomp_dbghelp PUBLIC recomp_runtime "${_rf_llvm_demangle}")
++target_include_directories(recomp_dbghelp PRIVATE "${_rf_llvm_root}/include")
+ 
+ # recomp_add_lifted(<target> <dir>): an OBJECT library of the lifter's
+ # output in <dir> (globbed, so re-run cmake after lifting), with the
