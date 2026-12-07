@@ -1,0 +1,280 @@
+diff --git a/src/runtime/guest_atomic.h b/src/runtime/guest_atomic.h
+new file mode 100644
+index 0000000..aed44ca
+--- /dev/null
++++ b/src/runtime/guest_atomic.h
+@@ -0,0 +1,129 @@
++#pragma once
++// Atomics on guest memory that also work at addresses ARMv8 cannot lock.
++//
++// x86 tolerates a LOCK-prefixed access at any address: the bus splits the
++// transfer and the operation stays atomic ("split lock": slow, but correct).
++// Windows therefore lets a CRITICAL_SECTION sit at a 4-byte-unaligned offset,
++// and War3 does exactly that - a map load reaches EnterCriticalSection with
++// cs = 0F360352, so LockCount lives at 0F360356 (2 mod 4).
++//
++// ARMv8 is the opposite: the exclusive monitor (LDXR/STXR) and the LSE
++// atomics (LDADD, CAS) require natural alignment, and an unaligned access
++// raises an alignment fault that Linux reports as SIGBUS/BUS_ADRALN. Clang's
++// -moutline-atomics makes it visible sooner: __atomic_* on 32 bits becomes a
++// call to __aarch64_ldadd4_acq_rel, which is the frame the crash report
++// showed under hle_EnterCriticalSection.
++//
++// So every read-modify-write the runtime does on guest memory goes through
++// this header. Aligned addresses keep the lock-free path; unaligned ones are
++// serialised on one process-wide mutex and moved with memcpy (a plain
++// LDR/STR, which does handle unaligned addresses). That is the trade x86
++// makes, minus the bus split. The orderings are the ones the callers used
++// before: seq_cst for the RMWs, relaxed for the plain loads and stores.
++
++#include <atomic>
++#include <cstdint>
++#include <cstring>
++#include <mutex>
++
++#include "runtime/log.h"
++
++namespace recomp {
++namespace ga {
++
++// Never destroyed: guest threads run until ExitProcess, and taking a mutex
++// during static destruction would crash instead of reporting.
++inline std::mutex& MisalignedMutex() {
++  static std::mutex* const m = new std::mutex;
++  return *m;
++}
++
++template <typename T>
++[[gnu::always_inline]] inline bool Aligned(const void* p) {
++  static_assert((sizeof(T) & (sizeof(T) - 1)) == 0, "T must be a power of two");
++  return (reinterpret_cast<uintptr_t>(p) & (sizeof(T) - 1)) == 0;
++}
++
++// The first few unaligned accesses are worth a line in the log: they say the
++// guest really does rely on split locks, and where.
++inline void NoteMisaligned(const void* p) {
++  static std::atomic<unsigned> seen{0};
++  if (seen.fetch_add(1, std::memory_order_relaxed) < 4)
++    WarnF("note: unaligned atomic on guest memory at %p; serialising through "
++          "a lock\n", p);
++}
++
++template <typename T>
++[[gnu::always_inline]] inline T Load(const T* p) {
++  if (__builtin_expect(Aligned<T>(p), 1)) return __atomic_load_n(p, __ATOMIC_RELAXED);
++  T v;
++  std::memcpy(&v, p, sizeof v);
++  return v;
++}
++
++template <typename T>
++[[gnu::always_inline]] inline void Store(T* p, T v) {
++  if (__builtin_expect(Aligned<T>(p), 1)) {
++    __atomic_store_n(p, v, __ATOMIC_RELAXED);
++    return;
++  }
++  std::memcpy(p, &v, sizeof v);
++}
++
++template <typename T>
++inline T AddFetch(T* p, T v) {
++  if (__builtin_expect(Aligned<T>(p), 1)) return __atomic_add_fetch(p, v, __ATOMIC_SEQ_CST);
++  NoteMisaligned(p);
++  std::lock_guard<std::mutex> l(MisalignedMutex());
++  T cur;
++  std::memcpy(&cur, p, sizeof cur);
++  const T next = T(cur + v);
++  std::memcpy(p, &next, sizeof next);
++  return next;
++}
++
++template <typename T>
++inline T SubFetch(T* p, T v) {
++  if (__builtin_expect(Aligned<T>(p), 1)) return __atomic_sub_fetch(p, v, __ATOMIC_SEQ_CST);
++  NoteMisaligned(p);
++  std::lock_guard<std::mutex> l(MisalignedMutex());
++  T cur;
++  std::memcpy(&cur, p, sizeof cur);
++  const T next = T(cur - v);
++  std::memcpy(p, &next, sizeof next);
++  return next;
++}
++
++// Returns the value the address held before the store.
++template <typename T>
++inline T Exchange(T* p, T v) {
++  if (__builtin_expect(Aligned<T>(p), 1)) return __atomic_exchange_n(p, v, __ATOMIC_SEQ_CST);
++  NoteMisaligned(p);
++  std::lock_guard<std::mutex> l(MisalignedMutex());
++  T cur;
++  std::memcpy(&cur, p, sizeof cur);
++  std::memcpy(p, &v, sizeof v);
++  return cur;
++}
++
++// Strong compare-exchange. On failure *expected receives what the address
++// held, exactly like __atomic_compare_exchange_n.
++template <typename T>
++inline bool CompareExchange(T* p, T* expected, T desired) {
++  if (__builtin_expect(Aligned<T>(p), 1))
++    return __atomic_compare_exchange_n(p, expected, desired, false, __ATOMIC_SEQ_CST,
++                                       __ATOMIC_SEQ_CST);
++  NoteMisaligned(p);
++  std::lock_guard<std::mutex> l(MisalignedMutex());
++  T cur;
++  std::memcpy(&cur, p, sizeof cur);
++  if (cur != *expected) {
++    *expected = cur;
++    return false;
++  }
++  std::memcpy(p, &desired, sizeof desired);
++  return true;
++}
++
++}  // namespace ga
++}  // namespace recomp
+diff --git a/src/runtime/hle/kernel32.cpp b/src/runtime/hle/kernel32.cpp
+index 6e296a2..66e4998 100644
+--- a/src/runtime/hle/kernel32.cpp
++++ b/src/runtime/hle/kernel32.cpp
+@@ -16,6 +16,7 @@
+ #include <thread>
+ #include <vector>
+ 
++#include "runtime/guest_atomic.h"
+ #include "runtime/hle/hle.h"
+ #include "runtime/hle/kernel32_state.h"
+ #include "runtime/hle/win32.h"
+@@ -861,11 +862,13 @@ HLE("kernel32.dll", EnterCriticalSection, 1) {
+   uint32_t* lock_count = CsField(cs, 4);
+   uint32_t* recursion = CsField(cs, 8);
+   uint32_t* owner = CsField(cs, 12);
+-  if (__atomic_add_fetch(lock_count, 1, __ATOMIC_SEQ_CST) != 0) {
++  // ga:: not __atomic_*: War3 puts this section at a 4-byte-unaligned
++  // address, which ARMv8's lock instructions refuse (see guest_atomic.h).
++  if (ga::AddFetch(lock_count, 1u) != 0) {
+     // Only the owner writes OwningThread, so it reads its own tid here
+     // exactly when it already holds the section.
+-    if (__atomic_load_n(owner, __ATOMIC_RELAXED) == tid) {
+-      __atomic_store_n(recursion, *recursion + 1, __ATOMIC_RELAXED);
++    if (ga::Load(owner) == tid) {
++      ga::Store(recursion, *recursion + 1);
+       return 0;
+     }
+     // Owned by another thread: wait for a Leave to hand it over.
+@@ -874,8 +877,8 @@ HLE("kernel32.dll", EnterCriticalSection, 1) {
+     s->cv.wait(l, [&] { return s->count > 0; });
+     s->count--;
+   }
+-  __atomic_store_n(owner, tid, __ATOMIC_RELAXED);
+-  __atomic_store_n(recursion, 1, __ATOMIC_RELAXED);
++  ga::Store(owner, tid);
++  ga::Store(recursion, 1u);
+   return 0;
+ }
+ 
+@@ -887,15 +890,14 @@ HLE("kernel32.dll", TryEnterCriticalSection, 1) {
+   uint32_t* recursion = CsField(cs, 8);
+   uint32_t* owner = CsField(cs, 12);
+   uint32_t free_value = 0xFFFFFFFF;
+-  if (__atomic_compare_exchange_n(lock_count, &free_value, 0, false, __ATOMIC_SEQ_CST,
+-                                  __ATOMIC_SEQ_CST)) {
+-    __atomic_store_n(owner, tid, __ATOMIC_RELAXED);
+-    __atomic_store_n(recursion, 1, __ATOMIC_RELAXED);
++  if (ga::CompareExchange(lock_count, &free_value, 0u)) {
++    ga::Store(owner, tid);
++    ga::Store(recursion, 1u);
+     return 1;
+   }
+-  if (__atomic_load_n(owner, __ATOMIC_RELAXED) == tid) {
+-    __atomic_add_fetch(lock_count, 1, __ATOMIC_SEQ_CST);
+-    __atomic_store_n(recursion, *recursion + 1, __ATOMIC_RELAXED);
++  if (ga::Load(owner) == tid) {
++    ga::AddFetch(lock_count, 1u);
++    ga::Store(recursion, *recursion + 1);
+     return 1;
+   }
+   return 0;
+@@ -906,7 +908,7 @@ HLE("kernel32.dll", LeaveCriticalSection, 1) {
+   uint32_t* lock_count = CsField(cs, 4);
+   uint32_t* recursion = CsField(cs, 8);
+   uint32_t* owner = CsField(cs, 12);
+-  if (__atomic_load_n(owner, __ATOMIC_RELAXED) != CurrentThread()->tid) {
++  if (ga::Load(owner) != CurrentThread()->tid) {
+     // Windows would corrupt the section (and usually hang the next
+     // Enter); leave it as it is.
+     static std::atomic<bool> warned{false};
+@@ -916,13 +918,13 @@ HLE("kernel32.dll", LeaveCriticalSection, 1) {
+     return 0;
+   }
+   uint32_t rc = *recursion - 1;
+-  __atomic_store_n(recursion, rc, __ATOMIC_RELAXED);
++  ga::Store(recursion, rc);
+   if (rc) {
+-    __atomic_sub_fetch(lock_count, 1, __ATOMIC_SEQ_CST);
++    ga::SubFetch(lock_count, 1u);
+     return 0;
+   }
+-  __atomic_store_n(owner, 0, __ATOMIC_RELAXED);
+-  if (int32_t(__atomic_sub_fetch(lock_count, 1, __ATOMIC_SEQ_CST)) >= 0) {
++  ga::Store(owner, 0u);
++  if (int32_t(ga::SubFetch(lock_count, 1u)) >= 0) {
+     // A waiter counted itself in LockCount: hand the section over.
+     auto s = CsSemaphoreFor(cs);
+     {
+@@ -942,25 +944,22 @@ HLE("kernel32.dll", LeaveCriticalSection, 1) {
+ 
+ HLE("kernel32.dll", InterlockedIncrement, 1) {
+   GuestSyncPoint sync;
+-  return __atomic_add_fetch(reinterpret_cast<uint32_t*>(GPtr(Arg(c, 0))), 1,
+-                            __ATOMIC_SEQ_CST);
++  return ga::AddFetch(reinterpret_cast<uint32_t*>(GPtr(Arg(c, 0))), 1u);
+ }
+ HLE("kernel32.dll", InterlockedDecrement, 1) {
+   GuestSyncPoint sync;
+-  return __atomic_sub_fetch(reinterpret_cast<uint32_t*>(GPtr(Arg(c, 0))), 1,
+-                            __ATOMIC_SEQ_CST);
++  return ga::SubFetch(reinterpret_cast<uint32_t*>(GPtr(Arg(c, 0))), 1u);
+ }
+ HLE("kernel32.dll", InterlockedExchange, 2) {
+   GuestSyncPoint sync;
+-  return __atomic_exchange_n(reinterpret_cast<uint32_t*>(GPtr(Arg(c, 0))),
+-                             Arg(c, 1), __ATOMIC_SEQ_CST);
++  return ga::Exchange(reinterpret_cast<uint32_t*>(GPtr(Arg(c, 0))), uint32_t(Arg(c, 1)));
+ }
+ // (Destination, Exchange, Comparand): returns the initial value.
+ HLE("kernel32.dll", InterlockedCompareExchange, 3) {
+   GuestSyncPoint sync;
+   uint32_t expected = Arg(c, 2);
+-  __atomic_compare_exchange_n(reinterpret_cast<uint32_t*>(GPtr(Arg(c, 0))), &expected,
+-                              Arg(c, 1), false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
++  ga::CompareExchange(reinterpret_cast<uint32_t*>(GPtr(Arg(c, 0))), &expected,
++                      uint32_t(Arg(c, 1)));
+   return expected;
+ }
+ 
+diff --git a/src/runtime/lifted.h b/src/runtime/lifted.h
+index 645290f..31bbb00 100644
+--- a/src/runtime/lifted.h
++++ b/src/runtime/lifted.h
+@@ -8,6 +8,7 @@
+ #include <cstring>
+ 
+ #include "runtime/ctx.h"
++#include "runtime/guest_atomic.h"
+ #include "runtime/sse.h"
+ #include "runtime/simd64.h"
+ #include "runtime/x87.h"
+@@ -397,10 +398,10 @@ inline T* AtomicPtr(uint8_t* b, uint32_t a) {
+ 
+ // One seq_cst compare-and-swap; returns the value memory held, which is
+ // `expected` exactly when `desired` was stored (lock cmpxchg, cmpxchg8b).
++// ga:: handles the unaligned destinations x86 allows and ARMv8 does not.
+ template <typename T>
+ [[gnu::always_inline]] inline T CasSeen(T* p, T expected, T desired) {
+-  __atomic_compare_exchange_n(p, &expected, desired, false, __ATOMIC_SEQ_CST,
+-                              __ATOMIC_SEQ_CST);
++  ga::CompareExchange(p, &expected, desired);
+   return expected;
+ }
+ 

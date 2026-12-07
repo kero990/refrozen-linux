@@ -24,7 +24,7 @@ SDL3 3.4.2 上验证：
 | 步骤 | 结果 |
 |---|---|
 | 静态门禁（`scripts/check_linux_port.sh`） | 通过 |
-| 31 个运行时补丁干净应用到固定版本 x86recomp | 通过 |
+| 31 个运行时补丁干净应用到固定版本 x86recomp | 通过（现为 37 个） |
 | x86recomp 工具链构建（运行时、lifter、SoftFloat、着色器、测试） | 70/70 成功 |
 | 上游 C++ 测试（ctest） | 21/22 通过；`guest_alloc` **仅在 WSL1 上超时**（见下文） |
 | `scripts/linux/fetch_crt.sh` | 通过 —— 已校验精确 CRT 的 SHA-1 |
@@ -34,6 +34,7 @@ SDL3 3.4.2 上验证：
 | **M3 主菜单（中文版 1.26a）** | **通过** —— 打语言检测补丁后进入主菜单（版本 1.26.0.6401），3D 背景动画、全部按钮、中文文本正常；无音频时弹出"不能初始化声音设备"提示，点"确定"后继续 |
 | **M3 验收 `scripts/m3_accept.sh 3 60`** | **3/3 通过** —— 每次启动 0 FATAL、无 watchdog 报告、到点仍存活、存下渲染帧；帧内容为完整主菜单、无提示框遮挡 |
 | **M4 菜单交互与渲染** | **3/3 通过** —— 主菜单 → 新建档案 → 单人 → 自定义游戏 → Download → 选中 DotA → 取消 → 选项 → 图像 → 焦点移出/移入 → 最小化/还原 → 退出；每次 14 张截图全存、退出码 0、0 FATAL、无 watchdog，截图逐张目视核对界面到达正确。配置见"已知问题：帧率与验收时序"。<br>遗留一处渲染缺陷：图像选项面板的解析度显示为 `8CCxÉCCx16`（应为 `800x600x16`），三次运行稳定复现，见下 |
+| **x86 上直接载入地图** | **通过** —— `refrozen --game <install> -loadfile "Maps\Download\harrow.w3m"` 越过菜单直接进图：单位、金矿、小地图、中文 HUD 全部渲染并持续跑帧。日志出现 `unaligned atomic on guest memory at 0x...0356`，正是崩溃报告里的 `0F360356`，说明补丁 0037 的串行化路径被真实走到（本次运行共 2 次，其余原子操作全走无锁快路径） |
 
 ARM64 Linux 尚未在实机上验证。运行时已包含上游 SwARc 的
 `__linux__ && __aarch64__` 错误上下文分支（补丁 0029），但仍需在 arm64 机器上
@@ -122,6 +123,32 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json ./build/linux/refrozen --g
   cookie 辅助函数，由 CRT 在启动时用 `GetProcAddress` 动态解析；原先两者
   都返回 NULL 并各打一条警告（约 120 行），把启动日志刷长。现以固定 XOR
   实现配对编解码，实测警告归零、启动日志由 130+ 行降到 16 行。
+- 补丁 0034 —— 兼容 FFmpeg 5.1 之前没有 `AVFrame::ch_layout` 的版本。
+  Debian 10 自带 FFmpeg 4.1（libavutil 56），`ch_layout` 是 5.1
+  （libavutil 57.28.100）才有的字段，4.x 与 5.0 上帧的声道数在
+  `AVFrame::channels`。运行时只有 3 处用到它、且都只是"取声道数"，
+  于是加 `src/runtime/audio/av_compat.h`，用 `RF_FRAME_CHANNELS(f)` 按
+  版本切换；门限必须带 minor —— FFmpeg 5.0 也是 libavutil 57 但没有
+  `ch_layout`，只判 major 会掉进另一个编译错误。
+- 补丁 0035 —— `recomp_runtime` 显式链接 `${CMAKE_DL_LIBS}`。`dladdr` 在
+  glibc < 2.34 上住在 `libdl.so.2`，2.34 起才并入 libc；而链接命令行带
+  `-Wl,--no-undefined`，所以每个 `.so` 都得自己解析干净。在 glibc 2.39 的
+  机器上编得出来、到 Debian 10（glibc 2.28）就报 `undefined symbol: dladdr`。
+- 补丁 0036 —— 崩溃报告里写明 fault code（`BUS_ADRALN` / `SEGV_MAPERR`
+  等）。arm64 上 SIGBUS 基本只有"未对齐访存"和"设备/文件映射越界"两种来源，
+  二者的修法完全不同，原来只写 `SIGBUS` + 地址，分不清。
+- 补丁 0037 —— guest 内存上的原子操作改为对齐安全（`src/runtime/guest_atomic.h`）。
+  x86 允许任意地址上的 `lock` 前缀操作（split lock，慢但正确），Windows 因此
+  允许 `CRITICAL_SECTION` 落在 4 字节非对齐的偏移上；War3 正是如此：地图加载
+  时 `EnterCriticalSection` 拿到 `cs = 0F360352`，`LockCount` 在 `0F360356`
+  （2 mod 4）。ARMv8 的独占监视器（`LDXR`/`STXR`）与 LSE 原子指令
+  （`LDADD`/`CAS`）要求自然对齐，未对齐即对齐故障，内核报
+  `SIGBUS/BUS_ADRALN`；clang 的 `-moutline-atomics` 把它变成对
+  `__aarch64_ldadd4_acq_rel` 的调用，崩溃栈里就是这一帧。现在所有 RMW 走
+  `ga::` ：对齐地址保留无锁快路径，未对齐地址在一个进程级互斥量上串行化、
+  用 `memcpy` 搬（普通 `LDR`/`STR` 支持非对齐），语义等价于 x86 的 split lock。
+  三处调用点是临界区、`Interlocked*` 与 `lift::CasSeen`（后者覆盖全部 lifted
+  的 `lock cmpxchg`，**不需要重新 lift**）。
 - `scripts/linux/patch_gamedll.py` —— 中文版语言检测补丁（扫描/打补丁/
   还原，自动备份），由 `install.sh` 在 lift 前调用。
 - `scripts/lift.sh` —— lift 之前校验玩家 `war3.exe` 的 SHA-256。`config/symbols`
@@ -139,6 +166,15 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json ./build/linux/refrozen --g
 
 ## 已知问题
 
+- **arm64：lifted 代码里内联的 `lock` 指令仍是未对齐敏感的。** 补丁 0037 覆盖了
+  运行时的全部原子操作与 `lift::CasSeen`（`lock cmpxchg` / `cmpxchg8b`），但
+  `lock add`/`lock inc` 这类被 lifter 展开成内联 `__atomic_load_n` +
+  `__atomic_compare_exchange_n` 循环，直接写在 `gen_*.cpp` 里（目前出现在
+  `gen_004`、`gen_game_153` 以及 mss32/ijl15/msvcr80 的那几个模块）。若某个
+  这样的指令打在非对齐地址上，arm64 仍会 `SIGBUS/BUS_ADRALN`。修法是把 lifter
+  的发射改成调用 `ga::` 助手，代价是**必须重新 lift**（242 个文件），所以先不动；
+  真遇到时崩溃报告的 host 栈会落在 `war3_lifted` 而不是 `librecomp_runtime.so`
+  的 HLE 函数上，很容易区分。
 - **运行时数据敏感性 —— 已解决。** 固定符号来自作者那份精确的 1.26a
   安装（含其 `msvcr80.dll`）。用另一个 8.0.50727 build（例如 WinSxS 里的
   版本）自行拼装的安装可以成功 lift，但会在跳转表目标 `781450F8` 处的
