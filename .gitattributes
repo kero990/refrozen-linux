@@ -1,0 +1,10 @@
+# Patches and scripts must keep LF line endings: git apply and /bin/sh on
+# Linux both break on CRLF, regardless of the contributor's OS.
+*.sh text eol=lf
+*.py text eol=lf
+*.patch text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.cpp text eol=lf
+*.yml text eol=lf
+CMakeLists.txt text eol=lf
