@@ -73,3 +73,12 @@ scripts/release/make_source_bundle.sh --no-compress # 只留目录，便于检�
 ```
 
 脚本按 `git archive HEAD` 取源码（不看工作区），工具链与 lifted 目录可以用 `--tools` / `--generated` 指到别处；工作区有未提交改动时默认拒绝，`--allow-dirty` 可跳过。
+
+## 验证记录
+
+在本机（WSL1 / Ubuntu，x86-64，clang 21，CMake 4.2，Ninja）按上面的命令跑过一次完整验证：
+
+- 包 `refrozen-linux-src-0.2.1-8fa6dd44-20261207.tar.xz`，33 MB，1,883 个文件（242 个 lifted `.cpp` + 工具链 + 离线依赖 + 仓库源码）；
+- 解包到空目录后 `sha256sum -c SHA256SUMS` 全部匹配，`find` 查不到 `*.mpq` / `*.exe` / `*.dll`；
+- `deps/` 生效，configure 没有访问网络；`cmake --build` 全量成功，产出 `build/linux/refrozen`（126 MB）；
+- Xvfb 里 `--game <1.26a 安装目录>` 启动到主菜单：版本 1.26.0.6401、中文界面正常；没有音频设备时只弹一次「不能初始化声音设备，声音将被取消」，点确定后继续（补丁 0031 的预期行为）。
