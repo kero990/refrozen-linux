@@ -19,32 +19,6 @@ foreach(_rf_dep softfloat zydis)
   endif()
 endforeach()
 
-# glslang: older distributions (Debian 10, Ubuntu 18.04) ship 7.x — no CMake
-# package and no ResourceLimits.h — and glslangValidator must match the library
-# version or the SPIR-V is wrong. A local deps/glslang built by
-# scripts/linux/build_glslang.sh is therefore used when present, for the
-# package and for the validator alike.
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/deps/glslang")
-  set(_rf_glslang "${CMAKE_CURRENT_SOURCE_DIR}/deps/glslang")
-  if(NOT glslang_DIR)
-    file(GLOB _rf_glslang_cfg
-      "${_rf_glslang}/lib/cmake/glslang/glslang-config.cmake"
-      "${_rf_glslang}/lib/cmake/glslang/glslangConfig.cmake"
-      "${_rf_glslang}/lib*/cmake/glslang/glslang-config.cmake"
-      "${_rf_glslang}/lib/*/cmake/glslang/glslang-config.cmake"
-      "${_rf_glslang}/cmake/glslang/glslang-config.cmake")
-    if(_rf_glslang_cfg)
-      list(GET _rf_glslang_cfg 0 _rf_glslang_cfg)
-      get_filename_component(_rf_glslang_dir "${_rf_glslang_cfg}" DIRECTORY)
-      set(glslang_DIR "${_rf_glslang_dir}" CACHE PATH "glslang package (local deps/glslang)")
-    endif()
-  endif()
-  if(NOT RECOMP_GLSLANG AND EXISTS "${_rf_glslang}/bin/glslangValidator")
-    set(RECOMP_GLSLANG "${_rf_glslang}/bin/glslangValidator"
-        CACHE FILEPATH "glslangValidator (local deps/glslang)")
-  endif()
-endif()
-
 add_subdirectory("${X86RECOMP_DIR}" x86recomp)
 
 # REFROZEN_DYNAMIC_MODULE (experimental, the first-run builder's proof of

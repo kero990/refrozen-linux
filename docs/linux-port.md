@@ -67,34 +67,6 @@ cmake --build build/linux
 （含 `zycore` 子模块）放到 `deps/softfloat`、`deps/zydis`，或者用
 `SOFTFLOAT_SRC` / `ZYDIS_SRC` 指向本地克隆。
 
-### 旧发行版：自建 glslang（Debian 10 / Ubuntu 18.04）
-
-这些发行版仓库里的 glslang 是 7.11（2018 年）或 8.x，配置阶段会停在：
-
-```
-CMake Error at tools/x86recomp/CMakeLists.txt:199 (find_package):
-  Could not find a package configuration file provided by "glslang" with any
-  of the following names: glslang.cps glslangConfig.cmake glslang-config.cmake
-```
-
-装 `glslang-dev` 也没用：那一代既不导出 CMake 包配置，API 也缺 recomp 需要
-的 `glslang/Public/ResourceLimits.h` / `GetDefaultResources`，补一个 config
-文件仍然编不过。发行版里的 `glslangValidator` 也不能和自建库混用——版本不一致
-会生成错误的 SPIR-V。
-
-用脚本自建一份固定版本（与 macOS 发布依赖同一个 pin，16.6.0，静态库，
-关掉需要 SPIRV-Tools 的优化器），装到 `deps/glslang`：
-
-```sh
-scripts/linux/build_glslang.sh                 # 联网下载 16.6.0 归档并校验 SHA-256
-scripts/linux/build_glslang.sh --tarball ~/glslang-16.6.0.tar.gz   # 离线
-```
-
-顶层 `CMakeLists.txt` 在 `deps/glslang` 存在时会自己设 `glslang_DIR` 与
-`RECOMP_GLSLANG`（库与 `glslangValidator` 同源同版本），之后照常 configure
-即可，不需要额外的 `-D`。要手动指定也可以用
-`-Dglslang_DIR=<prefix>/lib/cmake/glslang -DRECOMP_GLSLANG=<prefix>/bin/glslangValidator`。
-
 Linux 宿主图形后端是 **通过 SDL_GPU 使用 Vulkan**（游戏仍使用自带的
 OpenGL 渲染器，由运行时翻译）。验证时可以使用 Mesa lavapipe 这类软件
 Vulkan 驱动：

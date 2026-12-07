@@ -40,14 +40,6 @@ cmake --build build/linux -j"$(nproc)"
 
 `deps/` 存在时顶层 `CMakeLists.txt` 会把它接到 `FETCHCONTENT_SOURCE_DIR_SOFTFLOAT` / `FETCHCONTENT_SOURCE_DIR_ZYDIS`，因此**不需要联网**。若把 `deps/` 删掉，configure 会退回到从 GitHub 拉 SoftFloat 与 Zydis。
 
-glslang 不在包里（体积与许可原因，用发行版的）：**Debian 10 / Ubuntu 18.04 这类旧发行版自带的 glslang 是 7.x/8.x，配置阶段会报找不到 `glslang-config.cmake`**，此时先自建一份：
-
-```sh
-scripts/linux/build_glslang.sh          # 装到 deps/glslang，CMake 自动接管
-```
-
-详见 [`linux-port.md`](linux-port.md#旧发行版自建-glslangdebian-10--ubuntu-1804)。
-
 ## 运行
 
 游戏数据由使用者自备，指向自己的 1.26a 安装目录：
