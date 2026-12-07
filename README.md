@@ -53,6 +53,10 @@ Linux 版在 x86-64 与 arm64 上**原生编译**，不需要 Wine，也不做�
 依赖、精确的 VC++ 2005 CRT 要求、验收脚本与已知限制，见
 [`docs/linux-port.md`](docs/linux-port.md)。
 
+不方便跑 lift 或没有网络时，可以改用「源码包」：一个 `tar.xz`，内含 lifted 出
+的 C++、工具链与离线依赖，解包后 `cmake` 即可编译（仍不含任何游戏资源）。
+生成方法与内容说明见 [`docs/source-bundle.md`](docs/source-bundle.md)。
+
 ```sh
 sudo apt install build-essential cmake ninja-build pkg-config clang \
   libsdl3-dev libvulkan-dev vulkan-tools mesa-vulkan-drivers \

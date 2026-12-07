@@ -19,6 +19,7 @@
 # Build output and packages
 build/
 out/
+/dist/
 .cache/
 *.dmg
 *.dSYM/

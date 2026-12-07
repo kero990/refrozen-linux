@@ -11,7 +11,7 @@ bad() { echo "FAIL: $*" >&2; fail=1; }
 ok() { echo "ok: $*"; }
 
 # 1. Shell and Python syntax across every script we may run on Linux.
-for f in scripts/*.sh scripts/linux/*.sh; do
+for f in scripts/*.sh scripts/linux/*.sh scripts/release/make_source_bundle.sh; do
   bash -n "$f" || bad "shell syntax: $f"
 done
 if python3 -m compileall -q scripts tests >/dev/null; then
