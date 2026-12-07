@@ -104,23 +104,41 @@ if [ -z "$RF_STORM_SOURCE" ] && [ -z "$RF_STORM_CFLAGS" ] && [ -z "$RF_STORM_LIB
   _rf_storm_roots=()
   [ -n "${STORM_ROOT:-}" ] && _rf_storm_roots+=("$STORM_ROOT")
   if [ "$RF_PLATFORM" = macos ]; then
-    _rf_storm_roots+=(/opt/homebrew/opt/stormlib /usr/local/opt/stormlib)
+    _rf_storm_roots+=(/opt/homebrew/opt/stormlib /usr/local/opt/stormlib /opt/homebrew /usr/local)
   else
     _rf_storm_roots+=(/usr/local /usr)
   fi
   for _rf_root in "${_rf_storm_roots[@]}"; do
     [ -z "$_rf_root" ] && continue
-    if [ -d "$_rf_root/include" ]; then
-      RF_STORM_CFLAGS="-I$_rf_root/include"
-      RF_STORM_LIBS="-L$_rf_root/lib -L$_rf_root/lib64"
-      if [ "$RF_PLATFORM" = linux ]; then
-        RF_STORM_LIBS="$RF_STORM_LIBS -L$_rf_root/lib/x86_64-linux-gnu -L$_rf_root/lib/aarch64-linux-gnu"
+    # A bare include/ directory is not enough: Debian's libstorm-dev has no
+    # .pc file, so look for the header and a real library directory.
+    [ -f "$_rf_root/include/StormLib.h" ] || continue
+    _rf_libdirs=()
+    for _rf_d in lib lib64 lib/x86_64-linux-gnu lib/aarch64-linux-gnu \
+                 lib/arm-linux-gnueabihf; do
+      if [ -d "$_rf_root/$_rf_d" ]; then
+        _rf_libdirs+=("-L$_rf_root/$_rf_d")
       fi
-      RF_STORM_LIBS="$RF_STORM_LIBS -lstorm"
-      RF_STORM_SOURCE="fallback:$_rf_root"
-      break
-    fi
+    done
+    [ "${#_rf_libdirs[@]}" -gt 0 ] || continue
+    RF_STORM_CFLAGS="-I$_rf_root/include"
+    RF_STORM_LIBS="${_rf_libdirs[*]} -lstorm"
+    RF_STORM_SOURCE="fallback:$_rf_root"
+    break
   done
+fi
+
+# --- FetchContent sources (offline / restricted-network builds) -------------
+# x86recomp fetches Berkeley SoftFloat and Zydis at configure time. Where
+# GitHub is unreachable, point these at local clones (any revision must match
+# the pins in cmake/softfloat.cmake and tools/lifter/CMakeLists.txt).
+RF_SOFTFLOAT_SRC="${SOFTFLOAT_SRC:-${RF_SOFTFLOAT_SRC:-}}"
+RF_ZYDIS_SRC="${ZYDIS_SRC:-${RF_ZYDIS_SRC:-}}"
+if [ -z "$RF_SOFTFLOAT_SRC" ] && [ -d "$RF_ROOT/deps/softfloat" ]; then
+  RF_SOFTFLOAT_SRC="$RF_ROOT/deps/softfloat"
+fi
+if [ -z "$RF_ZYDIS_SRC" ] && [ -d "$RF_ROOT/deps/zydis" ]; then
+  RF_ZYDIS_SRC="$RF_ROOT/deps/zydis"
 fi
 
 # --- Build layout -----------------------------------------------------------

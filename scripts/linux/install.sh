@@ -52,9 +52,9 @@ fi
 if [ "${#missing[@]}" -gt 0 ]; then
   echo "missing dependencies:" >&2
   printf '  %s\n' "${missing[@]}" >&2
-  echo "Debian/Ubuntu: sudo apt install python3 cmake ninja-build clang glslang-tools" >&2
+  echo "Debian/Ubuntu: sudo apt install python3 cmake ninja-build clang glslang-tools glslang-dev" >&2
   echo "               libsdl3-dev libavformat-dev libavcodec-dev libavutil-dev" >&2
-  echo "               libswscale-dev libvulkan-dev libstorm-dev" >&2
+  echo "               libswscale-dev libvulkan-dev libstorm-dev libasound2-dev libx11-dev" >&2
   exit 1
 fi
 

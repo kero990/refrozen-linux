@@ -38,9 +38,17 @@ if [ -z "$RF_STORM_CFLAGS" ] && [ -z "$RF_STORM_LIBS" ]; then
   echo "warning: StormLib discovery failed; set STORM_ROOT/STORM_CFLAGS/STORM_LIBS" >&2
 fi
 
+offline_args=()
+[ -n "$RF_SOFTFLOAT_SRC" ] && offline_args+=("-DFETCHCONTENT_SOURCE_DIR_SOFTFLOAT=$RF_SOFTFLOAT_SRC")
+[ -n "$RF_ZYDIS_SRC" ] && offline_args+=("-DFETCHCONTENT_SOURCE_DIR_ZYDIS=$RF_ZYDIS_SRC")
+if [ "${#offline_args[@]}" -gt 0 ]; then
+  echo "offline deps: ${offline_args[*]}"
+fi
+
 cmake --preset "$RF_CMAKE_PRESET" \
   -DRECOMP_LLVM_ROOT="$RF_LLVM_ROOT" \
-  -DCMAKE_C_COMPILER="$RF_CC" -DCMAKE_CXX_COMPILER="$RF_CXX"
+  -DCMAKE_C_COMPILER="$RF_CC" -DCMAKE_CXX_COMPILER="$RF_CXX" \
+  "${offline_args[@]}"
 cmake --build --preset "$RF_CMAKE_PRESET"
 
 "$RF_CC" -O2 -Wall $RF_STORM_CFLAGS "$ROOT/scripts/mpq_extract.c" \

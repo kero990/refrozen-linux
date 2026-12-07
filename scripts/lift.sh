@@ -33,9 +33,29 @@ MODULES=(
   "redist/miles/Msseax2.m3d:msseax2_m3d" "redist/miles/Mssdolby.m3d:mssdolby_m3d"
   "redist/miles/Reverb3.flt:reverb3_flt"
 )
+# macOS's default filesystem is case-insensitive, Linux's is not. Installers
+# ship Game.dll/War3.exe with mixed case; resolve each pinned lowercase name
+# to the actual file so the same symbols work on both hosts.
+resolve_case() {
+  local p="$1"
+  [ -f "$p" ] && { printf '%s' "$p"; return 0; }
+  local dir="${p%/*}" base="${p##*/}" f
+  [ "$dir" = "$p" ] && dir="."
+  for f in "$dir"/*; do
+    [ -f "$f" ] && [ "${f##*/}" = "$base" ] || continue
+    # ASCII-only case fold (module names are ASCII).
+    local lc
+    lc=$(printf '%s' "${f##*/}" | tr '[:upper:]' '[:lower:]')
+    [ "$lc" = "$base" ] && { printf '%s' "$f"; return 0; }
+  done
+  printf '%s' "$p"  # let the caller report the missing file
+}
+
 args=()
 for i in "${!MODULES[@]}"; do
   file="${MODULES[$i]%%:*}" name="${MODULES[$i]##*:}"
+  src=$(resolve_case "$INSTALL/$file")
+  [ -f "$src" ] || { echo "missing module: $INSTALL/$file" >&2; exit 2; }
   dir="$LIFTSYM/$name"
   rm -rf "$dir"
   mkdir -p "$dir"
@@ -43,11 +63,11 @@ for i in "${!MODULES[@]}"; do
   "$PYTHON" -I "$ROOT/scripts/jumptable_corrections.py" "$PINNED/$name/jumptables.tsv" \
     "$CFG/jumptable_corrections.tsv" "$name" > "$dir/jumptables.tsv"
   PATH="$RF_LLVM_BIN:$PATH" "$PYTHON" -I "$ROOT/tools/x86recomp/tools/pe_symbols.py" \
-    "$INSTALL/$file" --out "$dir" > /dev/null
+    "$src" --out "$dir" > /dev/null
   for f in instructions.tsv noncode.tsv; do
     if [ -f "$DEVSYM/$name/$f" ]; then cp "$DEVSYM/$name/$f" "$dir/"; fi
   done
-  [ "$i" = 0 ] && args+=(--exe "$INSTALL/$file") || args+=(--module "$INSTALL/$file")
+  [ "$i" = 0 ] && args+=(--exe "$src") || args+=(--module "$src")
   args+=(--symbols "$dir" --manifest "$CFG/$name.manifest")
 done
 rm -rf "$OUT"

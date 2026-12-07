@@ -1,0 +1,191 @@
+diff --git a/src/runtime/hle/wsock32_socket.cpp b/src/runtime/hle/wsock32_socket.cpp
+index cc20781..d20c94a 100644
+--- a/src/runtime/hle/wsock32_socket.cpp
++++ b/src/runtime/hle/wsock32_socket.cpp
+@@ -33,7 +33,11 @@
+ #include <netinet/in.h>
+ #include <netinet/tcp.h>
+ #include <poll.h>
++#if defined(__APPLE__)
+ #include <sys/event.h>
++#else
++#include <sys/epoll.h>
++#endif
+ #include <sys/ioctl.h>
+ #include <sys/socket.h>
+ #include <unistd.h>
+@@ -194,7 +198,9 @@ bool ToHost(uint32_t va, uint32_t len, sockaddr_in* out, uint32_t* err) {
+     return false;
+   }
+   std::memset(out, 0, sizeof *out);
+-  out->sin_len = sizeof *out;
++#if defined(__APPLE__)
++  out->sin_len = sizeof *out;  // BSD sockaddr_in has this leading length byte
++#endif
+   out->sin_family = AF_INET;
+   std::memcpy(&out->sin_port, GPtr(va + 2), 2);
+   std::memcpy(&out->sin_addr, GPtr(va + 4), 4);
+@@ -214,6 +220,30 @@ bool ToGuest(const sockaddr_in& a, uint32_t va, uint32_t lenp) {
+ 
+ int SetOpt(int fd, int level, int name, int v) { return setsockopt(fd, level, name, &v, sizeof v); }
+ 
++// macOS suppresses SIGPIPE per socket with SO_NOSIGPIPE. Linux has no such
++// option: there we send with MSG_NOSIGNAL instead (see SendFlags below) and
++// this setter is a no-op.
++void SetNoSigPipe(int fd) {
++#if defined(__APPLE__)
++  SetOpt(fd, SOL_SOCKET, SO_NOSIGPIPE, 1);
++#else
++  (void)fd;
++#endif
++}
++int SendFlags(int flags) {
++#if defined(__APPLE__)
++  return flags;
++#else
++  return flags | MSG_NOSIGNAL;
++#endif
++}
++
++// Winsock's linger is in seconds. BSD spells that SO_LINGER_SEC (plain
++// SO_LINGER there counts ticks); Linux's SO_LINGER is already in seconds.
++#if !defined(__APPLE__) && !defined(SO_LINGER_SEC)
++#define SO_LINGER_SEC SO_LINGER
++#endif
++
+ // ---- creating, binding, closing -----------------------------------------------
+ 
+ HLE_NAMED("wsock32.dll", "#23", socket, 3) {  // socket(af, type, protocol)
+@@ -224,7 +254,7 @@ HLE_NAMED("wsock32.dll", "#23", socket, 3) {  // socket(af, type, protocol)
+   int fd = ::socket(AF_INET, type == 1 ? SOCK_STREAM : SOCK_DGRAM, 0);
+   if (fd < 0) return SetLastError(WsaError(errno)), kInvalidSocket;
+   fcntl(fd, F_SETFD, FD_CLOEXEC);
+-  SetOpt(fd, SOL_SOCKET, SO_NOSIGPIPE, 1);  // a reset peer is an error, not SIGPIPE
++  SetNoSigPipe(fd);  // a reset peer is an error, not SIGPIPE
+   if (type == 1) SetOpt(fd, SOL_SOCKET, SO_REUSEADDR, 1);  // TIME_WAIT never blocks a bind
+   Sock s;
+   s.fd = fd;
+@@ -365,7 +395,7 @@ HLE_NAMED("wsock32.dll", "#1", accept, 3) {  // accept(s, addr, addrlen)
+   int fd = ::accept(s.fd, reinterpret_cast<sockaddr*>(&a), &n);
+   if (fd < 0) return SetLastError(WsaError(errno)), kInvalidSocket;
+   fcntl(fd, F_SETFD, FD_CLOEXEC);
+-  SetOpt(fd, SOL_SOCKET, SO_NOSIGPIPE, 1);
++  SetNoSigPipe(fd);
+   int fl = fcntl(fd, F_GETFL);
+   fcntl(fd, F_SETFL, s.nonblocking ? fl | O_NONBLOCK : fl & ~O_NONBLOCK);  // the listener's mode
+   Sock t;
+@@ -425,7 +455,7 @@ ssize_t SendTo(int fd, const void* data, size_t len, int flags, sockaddr_in a, u
+     return -1;
+   }
+   a.sin_addr.s_addr = addr;
+-  return ::sendto(fd, data, len, flags, reinterpret_cast<sockaddr*>(&a), sizeof a);
++  return ::sendto(fd, data, len, SendFlags(flags), reinterpret_cast<sockaddr*>(&a), sizeof a);
+ }
+ 
+ // A LAN discovery broadcast (lan_broadcast.h) goes to each local network's
+@@ -454,7 +484,7 @@ uint32_t Transmit(Ctx& c, uint32_t to, uint32_t tolen) {  // send / sendto
+     n = IsLanDiscovery(a.sin_addr.s_addr, a.sin_port) ? SendLanDiscovery(s.fd, data, len, int(flags), a)
+                                                        : SendTo(s.fd, data, len, int(flags), a, a.sin_addr.s_addr);
+   } else {
+-    n = ::send(s.fd, len ? GPtr(buf) : nullptr, len, int(flags));  // a stream ignores the address
++    n = ::send(s.fd, len ? GPtr(buf) : nullptr, len, SendFlags(int(flags)));  // a stream ignores the address
+   }
+   if (n < 0 && errno == EAGAIN && !s.nonblocking) errno = ETIMEDOUT;  // SO_SNDTIMEO expired
+   if (n < 0) return FailErrno("send");
+@@ -590,14 +620,53 @@ uint32_t StatusOf(int e) {
+   }
+ }
+ 
+-// Wakes the I/O thread once when `o` is readable (or closed by its peer).
+-void Arm(const SocketObject& o) {
++// ---- readiness queue abstraction -------------------------------------------------
++// The completion port's I/O thread waits on one readiness queue. Events are
++// one-shot and carry the socket id, so a closed socket's reused descriptor
++// cannot match a stale operation. kqueue (macOS/BSD) and epoll (Linux) both
++// provide exactly this; the small wrapper below keeps the service loop shared.
++constexpr int kMaxIoEvents = 32;
++#if defined(__APPLE__)
++int NewIoQueue() { return kqueue(); }
++void ArmIo(int q, int fd, uint64_t id) {
+   struct kevent ev;
+-  EV_SET(&ev, o.s.fd, EVFILT_READ, EV_ADD | EV_ENABLE | EV_DISPATCH, 0, 0,
+-         reinterpret_cast<void*>(uintptr_t(o.id)));
+-  if (kevent(g_kq, &ev, 1, nullptr, 0, nullptr) != 0)
++  EV_SET(&ev, fd, EVFILT_READ, EV_ADD | EV_ENABLE | EV_DISPATCH, 0, 0,
++         reinterpret_cast<void*>(uintptr_t(id)));
++  if (kevent(q, &ev, 1, nullptr, 0, nullptr) != 0)
+     FatalF("socket I/O: kevent: %s", std::strerror(errno));
+ }
++int WaitIo(int q, uint64_t* ids) {
++  struct kevent ev[kMaxIoEvents];
++  int n = kevent(q, nullptr, 0, ev, kMaxIoEvents, nullptr);
++  if (n < 0 && errno == EINTR) return 0;
++  if (n < 0) FatalF("socket I/O: kevent: %s", std::strerror(errno));
++  for (int i = 0; i < n; ++i) ids[i] = uint64_t(uintptr_t(ev[i].udata));
++  return n;
++}
++#else
++int NewIoQueue() { return epoll_create1(EPOLL_CLOEXEC); }
++void ArmIo(int q, int fd, uint64_t id) {
++  struct epoll_event ev{};
++  ev.events = EPOLLIN | EPOLLONESHOT | EPOLLRDHUP;
++  ev.data.u64 = id;
++  // First arm is ADD, later re-arms are MOD (EV_DISPATCH's equivalent of
++  // re-enabling a one-shot registration).
++  int r = epoll_ctl(q, EPOLL_CTL_MOD, fd, &ev);
++  if (r != 0 && errno == ENOENT) r = epoll_ctl(q, EPOLL_CTL_ADD, fd, &ev);
++  if (r != 0) FatalF("socket I/O: epoll_ctl: %s", std::strerror(errno));
++}
++int WaitIo(int q, uint64_t* ids) {
++  struct epoll_event ev[kMaxIoEvents];
++  int n = epoll_wait(q, ev, kMaxIoEvents, -1);
++  if (n < 0 && errno == EINTR) return 0;
++  if (n < 0) FatalF("socket I/O: epoll_wait: %s", std::strerror(errno));
++  for (int i = 0; i < n; ++i) ids[i] = ev[i].data.u64;
++  return n;
++}
++#endif
++
++// Wakes the I/O thread once when `o` is readable (or closed by its peer).
++void Arm(const SocketObject& o) { ArmIo(g_kq, o.s.fd, o.id); }
+ 
+ std::list<Op>::iterator End(std::list<Op>::iterator it, uint32_t status, uint32_t bytes) {
+   const Op& op = *it;
+@@ -648,7 +717,7 @@ bool TryAccept(const Op& op, uint32_t* status, uint32_t* bytes) {
+     return true;
+   }
+   // The connection takes over the accepting socket's descriptor, in its mode.
+-  SetOpt(fd, SOL_SOCKET, SO_NOSIGPIPE, 1);
++  SetNoSigPipe(fd);
+   int fl = fcntl(fd, F_GETFL);
+   fcntl(fd, F_SETFL, op.target->s.nonblocking ? fl | O_NONBLOCK : fl & ~O_NONBLOCK);
+   int tfd = op.target->s.fd;
+@@ -681,22 +750,20 @@ void Service(uint64_t id) {
+   }
+ }
+ 
+-void IoThread(int kq) {
++void IoThread(int q) {
+   for (;;) {
+-    struct kevent ev[32];
+-    int n = kevent(kq, nullptr, 0, ev, 32, nullptr);
+-    if (n < 0 && errno == EINTR) continue;
+-    if (n < 0) FatalF("socket I/O: kevent: %s", std::strerror(errno));
++    uint64_t ids[kMaxIoEvents];
++    int n = WaitIo(q, ids);
+     std::lock_guard<std::mutex> l(g_mu);
+-    for (int i = 0; i < n; i++) Service(uint64_t(uintptr_t(ev[i].udata)));
++    for (int i = 0; i < n; i++) Service(ids[i]);
+   }
+ }
+ 
+ // Under g_mu: `op` pends from now on.
+ void Queue(Op op) {
+   if (g_kq < 0) {
+-    g_kq = kqueue();
+-    if (g_kq < 0) FatalF("socket I/O: kqueue: %s", std::strerror(errno));
++    g_kq = NewIoQueue();
++    if (g_kq < 0) FatalF("socket I/O: queue: %s", std::strerror(errno));
+     std::thread(IoThread, g_kq).detach();
+   }
+   g_ops.push_back(std::move(op));
