@@ -1,0 +1,13 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index a8d0fba..cd7bdf3 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -108,7 +108,7 @@ add_library(recomp_runtime SHARED
+   src/runtime/hle/com.cpp
+   src/runtime/hle/present.cpp)
+ target_link_libraries(recomp_runtime PUBLIC recomp_image recomp_x87
+-                      SDL3::SDL3 Threads::Threads
++                      SDL3::SDL3 Threads::Threads ${CMAKE_DL_LIBS}
+                       PRIVATE recomp_gfx)  # presentation (hle/present.cpp)
+ # Every indirect call and return of the game goes through Dispatch:
+ # optimised in every build type (at -O0 its image lookup was a third of

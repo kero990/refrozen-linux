@@ -1,0 +1,73 @@
+diff --git a/src/runtime/audio/av_compat.h b/src/runtime/audio/av_compat.h
+new file mode 100644
+index 0000000..f751370
+--- /dev/null
++++ b/src/runtime/audio/av_compat.h
+@@ -0,0 +1,19 @@
++#pragma once
++// The FFmpeg differences this runtime has to absorb.
++//
++// FFmpeg 5.1 (libavutil 57.28.100) moved a decoded frame's channel count from
++// AVFrame::channels into AVFrame::ch_layout, and the old fields were dropped
++// in 6.0. FFmpeg 5.0 is also libavutil 57 but predates ch_layout, so the major
++// version alone cannot tell the two apart -- compare the minor as well.
++
++extern "C" {
++#include <libavutil/frame.h>
++#include <libavutil/version.h>
++}
++
++#if LIBAVUTIL_VERSION_MAJOR > 57 || \
++    (LIBAVUTIL_VERSION_MAJOR == 57 && LIBAVUTIL_VERSION_MINOR >= 28)
++#  define RF_FRAME_CHANNELS(f) ((f)->ch_layout.nb_channels)
++#else
++#  define RF_FRAME_CHANNELS(f) ((f)->channels)
++#endif
+diff --git a/src/runtime/audio/source.cpp b/src/runtime/audio/source.cpp
+index 0c7ac61..975e1ee 100644
+--- a/src/runtime/audio/source.cpp
++++ b/src/runtime/audio/source.cpp
+@@ -1,3 +1,4 @@
++#include "runtime/audio/av_compat.h"
+ #include "runtime/audio/source.h"
+ 
+ #include <algorithm>
+@@ -153,7 +154,7 @@ class Mp3Source : public Source {
+ 
+   void Convert() {
+     if (!channels_) {
+-      channels_ = std::min(frame_->ch_layout.nb_channels, 2);
++      channels_ = std::min(RF_FRAME_CHANNELS(frame_), 2);
+       rate_ = frame_->sample_rate;
+     }
+     pending_.resize(size_t(frame_->nb_samples) * channels_);
+@@ -356,7 +357,7 @@ std::unique_ptr<Source> MakeMp3Source(Bytes data, std::string* err) {
+ }
+ 
+ void ConvertFrame(const AVFrame* f, int out_ch, float* out) {
+-  int ch = f->ch_layout.nb_channels;
++  int ch = RF_FRAME_CHANNELS(f);
+   auto fmt = AVSampleFormat(f->format);
+   bool planar = av_sample_fmt_is_planar(fmt);
+   auto packed = av_get_packed_sample_fmt(fmt);
+diff --git a/src/runtime/hle/binkw32.cpp b/src/runtime/hle/binkw32.cpp
+index cb5bc56..dcf1a61 100644
+--- a/src/runtime/hle/binkw32.cpp
++++ b/src/runtime/hle/binkw32.cpp
+@@ -29,6 +29,7 @@ extern "C" {
+ #include <libswscale/swscale.h>
+ }
+ 
++#include "runtime/audio/av_compat.h"
+ #include "runtime/audio/mixer.h"
+ #include "runtime/hle/hle.h"
+ #include "runtime/hle/kernel32_state.h"
+@@ -172,7 +173,7 @@ AVCodecContext* OpenDecoder(AVStream* st) {
+ }
+ 
+ void QueueAudio(Movie& m, Track& t, AVFrame* f) {
+-  int out_ch = std::min(f->ch_layout.nb_channels, 2);
++  int out_ch = std::min(RF_FRAME_CHANNELS(f), 2);
+   if (!t.voice) {
+     auto q = std::make_unique<audio::QueueSource>(out_ch, f->sample_rate);
+     t.queue = q.get();
