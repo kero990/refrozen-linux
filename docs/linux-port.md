@@ -119,15 +119,26 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json ./build/linux/refrozen --g
 
 ## 交互验收（由你实际操作）
 
-以下命令在 WSL 中运行；请把 `<安装目录>` 替换为实际的 1.26a 安装路径，
-路径含空格或中文时务必加引号。若使用 Windows 上的 X server（VcXsrv/Xming），
-先启动它并让 `DISPLAY` 指向对应编号；原生 Linux 桌面通常直接用 `:0`。
+本机实际布局如下，务必注意：**构建产物不在 `/mnt/e` 的源码副本里，而在 WSL 原生盘**：
+
+- 工程与构建产物：`/root/refrozen-linux`，可执行文件
+  `/root/refrozen-linux/build/linux/refrozen`。`/mnt/e/temp/refrozen-linux`
+  只是源码副本，没有 `build` 目录。
+- 游戏数据目录：`/root/war3-126a-install`，含精确 CRT 8.0.50727.762，
+  MPQ 用软链指向 `E:\单机\Warcraft III`。**不要**用
+  `/mnt/e/单机/Warcraft III` 作为 `--game`：那份缺 CRT，会触发跳转表 FATAL。
+
+启动命令：
 
 ```sh
-cd /mnt/e/temp/refrozen-linux
 export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
-DISPLAY=:0 ./build/linux/refrozen --game "<安装目录>"
+DISPLAY=:0 /root/refrozen-linux/build/linux/refrozen --game /root/war3-126a-install
 ```
+
+本机是 WSL1，没有内置图形服务，Windows 侧也未安装 X server；使用 `DISPLAY=:0`
+前需先在 Windows 启动 VcXsrv/Xming 等 X server，或采用其他显示方案。Xvfb 无头
+模式可用于自动化探针（已验证 0 FATAL、到达游戏自身的 MessageBox），但消息框
+无法用键盘/截屏交互，因此主菜单目视验收仍需真实显示。
 
 请依次确认并反馈：
 
