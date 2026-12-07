@@ -1,0 +1,36 @@
+diff --git a/src/runtime/hle/winmm_wave.cpp b/src/runtime/hle/winmm_wave.cpp
+index 7c6d02e..b89644c 100644
+--- a/src/runtime/hle/winmm_wave.cpp
++++ b/src/runtime/hle/winmm_wave.cpp
+@@ -38,7 +38,7 @@ namespace recomp::hle {
+ namespace {
+ 
+ constexpr uint32_t kMmsyserrNoError = 0, kMmsyserrBadDeviceId = 2, kMmsyserrInvalHandle = 5,
+-                   kMmsyserrInvalParam = 11;
++                   kMmsyserrNoDriver = 6, kMmsyserrInvalParam = 11;
+ constexpr uint32_t kWaverrBadFormat = 32, kWaverrStillPlaying = 33, kWaverrUnprepared = 34;
+ constexpr uint32_t kWaveMapper = 0xFFFFFFFF;
+ constexpr uint32_t kWaveFormatQuery = 0x1, kWaveAllowSync = 0x2, kWaveMapped = 0x4;
+@@ -172,11 +172,20 @@ HLE("winmm.dll", waveOutOpen, 6) {
+     return kWaverrBadFormat;
+   if (flags & kWaveFormatQuery) return kMmsyserrNoError;
+   if (!phwo) return kMmsyserrInvalParam;
+-  if (!InitAudio()) FatalF("waveOutOpen: no SDL audio");
++  if (!InitAudio()) {
++    // Windows without a wave output device: MMSYSERR_NODRIVER. Miles runs
++    // silent, the game shows its "sound is disabled" dialog and continues.
++    WarnF("winmm: waveOutOpen: no audio subsystem (MMSYSERR_NODRIVER)\n");
++    return kMmsyserrNoDriver;
++  }
+   SDL_AudioSpec spec{bits == 8 ? SDL_AUDIO_U8 : SDL_AUDIO_S16LE, int(ch), int(rate)};
+   SDL_AudioStream* s = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec,
+                                                  nullptr, nullptr);
+-  if (!s) FatalF("waveOutOpen: cannot open the playback device: %s", SDL_GetError());
++  if (!s) {
++    WarnF("winmm: waveOutOpen: cannot open the playback device (%s); "
++          "reporting MMSYSERR_NODRIVER\n", SDL_GetError());
++    return kMmsyserrNoDriver;
++  }
+   SDL_ResumeAudioStreamDevice(s);
+   auto* d = new Device;
+   d->stream = s;

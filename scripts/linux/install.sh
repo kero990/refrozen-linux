@@ -4,10 +4,16 @@
 #
 #   scripts/linux/install.sh --roc DIR --tft DIR --patch EXE --owner NAME
 #                            [--verify DIR] [--skip-install] [--skip-build]
+#                            [--no-lang-patch]
 #
 # The game data is supplied by the player and stays under game/ (git-ignored).
 # Environment overrides are the same as scripts/platform.sh: PYTHON, CC, CXX,
 # LLVM_ROOT, STORM_ROOT, CMAKE_PRESET, JOBS.
+#
+# 中文版 1.26a 启动时会比较系统语言 ID（0x804/0x1004/0xC04）。reFrozen 按
+# en-US 模拟，游戏会因此弹框并在应答后退出。默认在 lift 之前对 Game.dll 打
+# 语言检测补丁（scripts/linux/patch_gamedll.py，自动备份、可 --restore 回滚）；
+# 用 --no-lang-patch 可关闭。
 set -euo pipefail
 . "$(dirname "$0")/../platform.sh"
 
@@ -17,7 +23,7 @@ usage() {
 }
 
 ROC=""; TFT=""; PATCH=""; OWNER=""; VERIFY=""
-SKIP_INSTALL=0; SKIP_BUILD=0
+SKIP_INSTALL=0; SKIP_BUILD=0; LANG_PATCH=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --roc) ROC="${2:?--roc needs a directory}"; shift 2 ;;
@@ -27,6 +33,7 @@ while [ $# -gt 0 ]; do
     --verify) VERIFY="$2"; shift 2 ;;
     --skip-install) SKIP_INSTALL=1; shift ;;
     --skip-build) SKIP_BUILD=1; shift ;;
+    --no-lang-patch) LANG_PATCH=0; shift ;;
     -h|--help) usage ;;
     *) echo "unknown option: $1" >&2; usage ;;
   esac
@@ -80,6 +87,16 @@ else
 fi
 
 if [ "$SKIP_BUILD" -eq 0 ]; then
+  # 中文版语言检测补丁：必须在 lift 之前打，lift 才会生成跳过检测的代码。
+  if [ "$LANG_PATCH" -eq 1 ]; then
+    GAME_DLL="$RF_ROOT/game/native-install/Game.dll"
+    [ -f "$GAME_DLL" ] || GAME_DLL="$RF_ROOT/game/native-install/game.dll"
+    if [ -f "$GAME_DLL" ]; then
+      "$RF_PYTHON" -I "$RF_ROOT/scripts/linux/patch_gamedll.py" "$GAME_DLL" --patch
+    else
+      echo "warning: Game.dll 未找到，跳过语言检测补丁" >&2
+    fi
+  fi
   "$RF_ROOT/scripts/setup_tools.sh"
   "$RF_ROOT/scripts/lift.sh"
   cmake -S "$RF_ROOT" -B "$RF_ROOT/build/linux" -G Ninja \
