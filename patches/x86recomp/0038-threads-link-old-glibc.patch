@@ -1,0 +1,18 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index cd7bdf3..1b7ea78 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -12,6 +12,13 @@ include(FetchContent)
+ 
+ find_package(SDL3 REQUIRED CONFIG)
+ find_package(Threads REQUIRED)
++# Up to glibc 2.33 pthread_* lives in libpthread, and every shared library here
++# is linked with -Wl,--no-undefined, so a module that touches threads (SDL's
++# audio/video callbacks, the audio mixers, the alignment-safe atomics in
++# guest_atomic.h) has to name the thread library itself: the dependencies of a
++# library it already links are not searched for its own undefined symbols.
++# Directory scope, so it covers every target below including future ones.
++link_libraries(Threads::Threads)
+ find_package(PkgConfig REQUIRED)
+ # ffmpeg (LGPL, linked dynamically): MP3 for Miles streams, Bink movies.
+ pkg_check_modules(FFMPEG IMPORTED_TARGET

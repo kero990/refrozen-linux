@@ -170,6 +170,15 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json ./build/linux/refrozen --g
   用 `memcpy` 搬（普通 `LDR`/`STR` 支持非对齐），语义等价于 x86 的 split lock。
   三处调用点是临界区、`Interlocked*` 与 `lift::CasSeen`（后者覆盖全部 lifted
   的 `lock cmpxchg`，**不需要重新 lift**）。
+- 补丁 0038 —— 每个目标都链接线程库。glibc ≤ 2.33 上 `pthread_*` 还在
+  `libpthread.so.0`，而所有 `.so` 都带 `-Wl,--no-undefined`；此前只有
+  `recomp_runtime` 链了 `Threads::Threads`，实测 `recomp_audio`/`_gfx`/
+  `_bink`/`_dsound`/`_mss32`/`_dinput8`/`_opengl`/`_xinput` 八个库都引用了
+  `pthread_*`，在 Debian 10 上会逐个报未定义符号。改成 `x86recomp` 目录级
+  `link_libraries(Threads::Threads)`（新目标自动继承）；顶层 `refrozen`
+  也显式链接——共享库的依赖不会被用来解析 EXE 自己的未定义符号，而 lifted
+  代码经 `guest_atomic.h` 用到了互斥量。glibc ≥ 2.34 上该目标展开为空，
+  不产生任何额外参数。
 - `scripts/linux/patch_gamedll.py` —— 中文版语言检测补丁（扫描/打补丁/
   还原，自动备份），由 `install.sh` 在 lift 前调用。
 - `scripts/lift.sh` —— lift 之前校验玩家 `war3.exe` 的 SHA-256。`config/symbols`
