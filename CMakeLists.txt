@@ -68,4 +68,10 @@ if(NOT REFROZEN_DYNAMIC_MODULE)
     REFROZEN_DEFAULT_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/game/native-install")
 endif()
 # recomp_opengl: game.dll imports opengl32.dll (its OpenGL renderer, "Gfx OpenGL").
-target_link_libraries(refrozen PRIVATE recomp_runtime recomp_opengl)
+# Threads::Threads: up to glibc 2.33 pthread_* lives in libpthread, not libc.
+# The lifted code reaches a mutex through the alignment-safe atomics
+# (src/runtime/guest_atomic.h), so the executable must name it too: the
+# imported targets of a shared library are not searched for the EXE's own
+# undefined symbols.
+find_package(Threads REQUIRED)
+target_link_libraries(refrozen PRIVATE recomp_runtime recomp_opengl Threads::Threads)
