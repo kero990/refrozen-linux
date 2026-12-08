@@ -10,7 +10,7 @@ GitHub 上的 reFrozen 仓库只带**重编译器 + 补丁 + 脚本**。真正�
 | --- | --- | --- |
 | 仓库源码 | 该提交的完整源码树 | 有 |
 | `game/generated/war3/*.cpp` | lifted 出的游戏/运行时 C++（242 个文件） | 无（`.gitignore`） |
-| `tools/x86recomp/` | 固定上游提交 + `patches/x86recomp/0001..0032` 的工具链源码 | 无（`setup_tools.sh` 拉取） |
+| `tools/x86recomp/` | 固定上游提交 + `patches/x86recomp/0001..0038` 的工具链源码 | 无（`setup_tools.sh` 拉取） |
 | `deps/softfloat`、`deps/zydis` | configure 期不再联网的 FetchContent 源 | 无 |
 | `BUILDINFO.txt` | 提交号、工具链提交、lift 统计、生成时间 | — |
 | `SHA256SUMS` | 包内每个文件的校验和 | — |
@@ -39,6 +39,8 @@ cmake --build build/linux -j"$(nproc)"
 产物：`build/linux/refrozen`（以及 `build/linux/x86recomp/librecomp_*.so`，运行时按 rpath 找到，不安装也能跑）。
 
 `deps/` 存在时顶层 `CMakeLists.txt` 会把它接到 `FETCHCONTENT_SOURCE_DIR_SOFTFLOAT` / `FETCHCONTENT_SOURCE_DIR_ZYDIS`，因此**不需要联网**。若把 `deps/` 删掉，configure 会退回到从 GitHub 拉 SoftFloat 与 Zydis。
+
+在 Debian 10 / Ubuntu 18.04 这类老平台上，包里的补丁 0033–0038 已经把已知的坑堵上了：LLVM demangler 自动探测（不再写死 `/usr/lib/llvm/22`）、FFmpeg 5.0 及更早的 `AVFrame` 声道数、glibc ≤ 2.33 的 `libdl` 与 `libpthread`。仍然需要自己准备的只有 **glslang**（Debian 10 自带的是 7.x，既没有 CMake 包配置也缺 `ResourceLimits.h`），用 vcpkg 或新版本自编后经 `-DCMAKE_PREFIX_PATH` / `-Dglslang_DIR` 指进来即可。
 
 ## 运行
 
@@ -78,7 +80,9 @@ scripts/release/make_source_bundle.sh --no-compress # 只留目录，便于检�
 
 在本机（WSL1 / Ubuntu，x86-64，clang 21，CMake 4.2，Ninja）按上面的命令跑过一次完整验证：
 
-- 包 `refrozen-linux-src-0.2.1-*.tar.xz`，33 MB，1,883 个文件（242 个 lifted `.cpp` + 工具链 + 离线依赖 + 仓库源码）；
+- 包 `refrozen-linux-src-0.2.1-*.tar.xz`，33 MB，2,650 个文件（242 个 lifted `.cpp` + 工具链 + 离线依赖 + 仓库源码）；
 - 解包到空目录后 `sha256sum -c SHA256SUMS` 全部匹配，`find` 查不到 `*.mpq` / `*.exe` / `*.dll`；
-- `deps/` 生效，configure 没有访问网络；`cmake --build` 全量成功，产出 `build/linux/refrozen`（126 MB）；
-- Xvfb 里 `--game <1.26a 安装目录>` 启动到主菜单：版本 1.26.0.6401、中文界面正常；没有音频设备时只弹一次「不能初始化声音设备，声音将被取消」，点确定后继续（补丁 0031 的预期行为）。
+- `deps/` 生效，configure 没有访问网络；`cmake --build` 全量成功（714 个目标，约 10 分钟），产出 `build/linux/refrozen`（126 MB）；
+- Xvfb 里 `--game <1.26a 安装目录>` 启动到主菜单：版本 1.26.0.6401、中文界面正常；没有音频设备时只弹一次「不能初始化声音设备，声音将被取消」，点确定后继续（补丁 0031 的预期行为）；
+- 点「局域网游戏」进入局域网界面（玩家名字、游戏列表、加载/创建/加入/取消）——正是 arm64 上点这一项会 SIGBUS 的那条路径，包里已含 0037，日志出现 2 行 `unaligned atomic on guest memory`（走了串行化），0 FATAL；
+- `-loadfile "Maps\Download\harrow.w3m"` 直接进图：单位、金矿、小地图、中文 HUD 全部渲染并持续跑帧，0 FATAL。
