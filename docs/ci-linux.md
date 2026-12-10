@@ -22,18 +22,24 @@ War3 1.26a 文件编出一份可在 Debian 10（glibc 2.28）上运行的绿色 
 WebDAV 目录需要包含 `scripts/lift.sh` 的 10 个模块文件（`war3.exe`、
 `game.dll`、`Storm.dll`、`Mss32.dll`、`ijl15.dll`，以及
 `redist/miles/` 下的 `Mp3dec.asi`/`Mssfast.m3d`/`Msseax2.m3d`/
-`Mssdolby.m3d`/`Reverb3.flt`），外加 `msvcr80.dll`（见下）。**大小写不敏感**：
-脚本会尝试几种常见写法，包括首字母大写的 `War3.exe`/`Game.dll`/
-`Redist/Miles/...`/`Msvcr80.dll`，下载后统一保存为 `lift.sh` 使用的固定小写
-路径。`war3.exe` 会按 1.26a 的固定 SHA-256 校验。
+`Mssdolby.m3d`/`Reverb3.flt`）。**大小写不敏感**：脚本会尝试几种常见写法，
+包括首字母大写的 `War3.exe`/`Game.dll`/`Redist/Miles/...`，下载后统一保存为
+`lift.sh` 使用的固定小写路径。`war3.exe` 会按 1.26a 的固定 SHA-256 校验。
 
 `msvcr80.dll` 是 VC++ 2005 SP1 CRT（8.0.50727.762，x86），属于可自由再分发的
-运行库、不是游戏资源，但它必须放进 WebDAV：`fetch_crt.sh` 原先依赖从
-dll-files.com 页面正则抠取带 token 的下载直链，该站点改版后链接已不存在，
-CI 无法再可靠获取。这个特定 build 的符号与 lifted 代码逐字节绑定，因此
-`fetch_game_files.sh` 按固定 SHA-1 `9fd3a7f0522d36c2bf0e64fc510c6eea3603b564`
-校验，版本不对会立即失败。本地源码包中的 `game/generated/war3/msvcr80.dll`
-可直接作为来源。
+运行库、不是游戏资源，**不需要放进 WebDAV**。它作为本 fork 的 GitHub Release
+asset 托管，CI 从固定公开 URL 下载（无需 token）：
+
+```
+https://github.com/kero990/refrozen-linux/releases/download/crt-8.0.50727.762/msvcr80.dll
+```
+
+这个特定 build 的符号与 lifted 代码逐字节绑定，因此 `fetch_game_files.sh`
+按固定 SHA-1 `9fd3a7f0522d36c2bf0e64fc510c6eea3603b564` 校验，版本不对会立即
+失败。设立 Release asset 的原因：原先的 `fetch_crt.sh` 依赖从 dll-files.com
+页面正则抠取带 token 的下载直链，该站及同类 DLL 站（opendll 等）都已改为
+动态发链、会过期改版，微软官方 8.0.50727.762 下载页也已下线，无法作为稳定
+CI 源。fork 本项目者可设置 `CRT_URL` 指向自己托管的副本。
 
 ## 构建流程
 

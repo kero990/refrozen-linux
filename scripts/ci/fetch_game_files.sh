@@ -31,7 +31,6 @@ SPELLINGS=(
   "Storm.dll|Storm.dll storm.dll STORM.DLL"
   "Mss32.dll|Mss32.dll mss32.dll MSS32.DLL"
   "ijl15.dll|ijl15.dll Ijl15.dll IJL15.DLL"
-  "msvcr80.dll|msvcr80.dll Msvcr80.dll MSVCR80.DLL"
   "redist/miles/Mp3dec.asi|Mp3dec.asi mp3dec.asi MP3DEC.ASI"
   "redist/miles/Mssfast.m3d|Mssfast.m3d mssfast.m3d MSSFAST.M3D"
   "redist/miles/Msseax2.m3d|Msseax2.m3d msseax2.m3d MSSEAX2.M3D"
@@ -89,13 +88,17 @@ if [ "$GOT" != "$EXPECTED" ]; then
   exit 3
 fi
 # VC++ 2005 SP1 CRT 8.0.50727.762 (x86): freely redistributable runtime, not a
-# game asset.  fetch_crt.sh pins this exact build because the lifted symbols
-# depend on its byte layout; verify here so a wrong WebDAV copy fails early.
+# game asset.  The lifted symbols are pinned to this exact byte layout, so a
+# wrong build traps at startup.  It is hosted as a GitHub Release asset of this
+# fork (stable public URL, no token required) rather than scraped from a DLL
+# site -- those pages rotate download tokens and broke CI.  CRT_URL can be
+# overridden by a fork that hosts its own copy.
 CRT_EXPECT=9fd3a7f0522d36c2bf0e64fc510c6eea3603b564
-CRT="$(find "$OUT" -maxdepth 1 -iname 'msvcr80.dll' -print -quit)"
-if [ -z "$CRT" ]; then
-  echo "msvcr80.dll missing after download" >&2
-  exit 4
+CRT_URL="${CRT_URL:-https://github.com/kero990/refrozen-linux/releases/download/crt-8.0.50727.762/msvcr80.dll}"
+CRT="$OUT/msvcr80.dll"
+if [ ! -f "$CRT" ]; then
+  echo "fetch msvcr80.dll  <-  $CRT_URL"
+  "${CURL[@]}" "$CRT_URL" -o "$CRT"
 fi
 CRT_GOT="$(sha1sum "$CRT" | cut -d' ' -f1)"
 if [ "$CRT_GOT" != "$CRT_EXPECT" ]; then
