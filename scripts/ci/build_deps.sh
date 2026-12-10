@@ -10,8 +10,12 @@ PREFIX="${1:?usage: build_deps.sh PREFIX}"
 CMAKE="$PREFIX/bin/cmake"
 CC="${CC:-clang-20}"
 CXX="${CXX:-clang++-20}"
+# env.sh is written by setup_toolchain.sh into RF_DEPS, while this script is
+# given RF_DEPS/deps as its prefix.  Accept both layouts.
+ENV_FILE="$PREFIX/env.sh"
+[ -f "$ENV_FILE" ] || ENV_FILE="$PREFIX/../env.sh"
 # shellcheck source=/dev/null
-. "$PREFIX/env.sh"
+. "$ENV_FILE"
 
 SDL3_VERSION="3.2.28"
 GLSLANG_VERSION="15.3.0"
