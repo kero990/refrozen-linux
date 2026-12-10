@@ -1,0 +1,30 @@
+From 20e72abd154aa6a15ad26ed415265885ecf9b635 Mon Sep 17 00:00:00 2001
+From: reFrozen setup <setup@refrozen.invalid>
+Date: Thu, 10 Dec 2026 14:46:05 +0800
+Subject: [PATCH] 0039: WarnF stub for guest-atomic test
+
+---
+ tests/lift_atomic_test.cpp | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/tests/lift_atomic_test.cpp b/tests/lift_atomic_test.cpp
+index 3c7f726..dcd0c2a 100644
+--- a/tests/lift_atomic_test.cpp
++++ b/tests/lift_atomic_test.cpp
+@@ -9,6 +9,13 @@
+ 
+ #include "runtime/lifted.h"
+ 
++// lifted.h's guest-atomic helpers call WarnF on the misaligned slow path.
++// This test exercises those helpers directly and links no runtime library,
++// so provide the same no-op logger the other standalone tests use.
++namespace recomp {
++void WarnF(const char*, ...) {}
++}  // namespace recomp
++
+ namespace L = recomp::lift;
+ 
+ namespace {
+-- 
+2.55.0.windows.3
+
