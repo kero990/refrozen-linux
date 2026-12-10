@@ -15,7 +15,14 @@ PREFIX="${1:?usage: setup_toolchain.sh PREFIX MANIFEST.json}"
 MANIFEST="${2:?usage: setup_toolchain.sh PREFIX MANIFEST.json}"
 BASE="https://ppa.launchpadcontent.net/ubuntu-toolchain-r/test/ubuntu"
 CMAKE_VERSION="3.31.6"
-CMAKE_URL="https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}.tar.gz"
+case "$(uname -m)" in
+  x86_64) CMAKE_ARCH=x86_64 ;;
+  aarch64) CMAKE_ARCH=aarch64 ;;
+  *) echo "unsupported architecture for CMake binary: $(uname -m)" >&2; exit 1 ;;
+esac
+# Kitware publishes self-contained Linux binaries for both architectures.
+# They are built against an old glibc and run fine on buster's 2.28.
+CMAKE_URL="https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-${CMAKE_ARCH}.tar.gz"
 
 mkdir -p "$PREFIX" "$PREFIX/lib" "$PREFIX/bin"
 WORK="$(mktemp -d)"
@@ -59,12 +66,9 @@ echo "gcc install dir: $GCC_DIR"
 if [ -x "$PREFIX/bin/cmake" ]; then
   echo "cmake already present: $("$PREFIX/bin/cmake" --version | head -1)"
 else
-  echo "building CMake $CMAKE_VERSION"
+  echo "installing CMake $CMAKE_VERSION ($CMAKE_ARCH binary)"
   curl -fsSL --retry 3 "$CMAKE_URL" -o "$WORK/cmake.tar.gz"
-  tar -xzf "$WORK/cmake.tar.gz" -C "$WORK"
-  cd "$WORK/cmake-${CMAKE_VERSION}"
-  ./bootstrap --prefix="$PREFIX" --parallel="$(nproc)"
-  make -j"$(nproc)"
-  make install
+  # The tarball has a single top-level cmake-<ver>-linux-<arch>/ directory.
+  tar -xzf "$WORK/cmake.tar.gz" -C "$PREFIX" --strip-components=1
 fi
 "$PREFIX/bin/cmake" --version | head -1

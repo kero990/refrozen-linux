@@ -4,6 +4,9 @@
 # nothing rewrites the 100+ MB binary after the fact.  This script only checks
 # that the RUNPATH is actually there.
 #
+# Layout: the executable sits at the archive root with RUNPATH $ORIGIN/lib,
+# and the libraries live in ./lib next to it.
+#
 #   scripts/ci/package_tar.sh BUILD_DIR OUTPUT.tar.xz
 set -euo pipefail
 
@@ -14,7 +17,7 @@ EXE="$BUILD/refrozen"
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
-mkdir -p "$STAGE/refrozen-linux/bin" "$STAGE/refrozen-linux/lib"
+mkdir -p "$STAGE/refrozen-linux/lib"
 
 check_rpath() {
   local file="$1" want="$2" got
@@ -29,8 +32,8 @@ check_rpath() {
   esac
 }
 
-check_rpath "$EXE" '$ORIGIN/../lib'
-install -m 755 "$EXE" "$STAGE/refrozen-linux/bin/refrozen"
+check_rpath "$EXE" '$ORIGIN/lib'
+install -m 755 "$EXE" "$STAGE/refrozen-linux/refrozen"
 
 count=0
 while IFS= read -r -d '' lib; do

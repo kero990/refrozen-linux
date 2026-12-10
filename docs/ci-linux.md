@@ -22,9 +22,15 @@ War3 1.26a 文件编出一份可在 Debian 10（glibc 2.28）上运行的绿色 
 WebDAV 目录需要包含 `scripts/lift.sh` 的 10 个模块文件（`war3.exe`、
 `game.dll`、`Storm.dll`、`Mss32.dll`、`ijl15.dll`，以及
 `redist/miles/` 下的 `Mp3dec.asi`/`Mssfast.m3d`/`Msseax2.m3d`/
-`Mssdolby.m3d`/`Reverb3.flt`）。`msvcr80.dll` 由项目自带的
-`fetch_crt.sh` 按固定 SHA-256 拉取，不必放进去。文件名大小写不敏感：
-脚本会尝试几种常见写法；`war3.exe` 会按 1.26a 的固定哈希校验。
+`Mssdolby.m3d`/`Reverb3.flt`）。**大小写不敏感**：脚本会尝试几种常见写法，
+包括首字母大写的 `War3.exe`/`Game.dll`/`Redist/Miles/...`，下载后统一保存为
+`lift.sh` 使用的固定小写路径。`war3.exe` 会按 1.26a 的固定 SHA-256 校验。
+
+`msvcr80.dll` 不需要放进 WebDAV：项目自带的 `fetch_crt.sh` 会从 dll-files.com
+下载 VC++ 2005 SP1 CRT（8.0.50727.762，x86），按固定 SHA-1
+`9fd3a7f0522d36c2bf0e64fc510c6eea3603b564` 校验。它是可自由再分发的运行库，
+不是游戏资源；`fetch_crt.sh` 也接受本地文件路径，CI 里若该站点不可达，
+可以把这个文件一并放进 WebDAV 后传给脚本。
 
 ## 构建流程
 
@@ -33,8 +39,8 @@ WebDAV 目录需要包含 `scripts/lift.sh` 的 10 个模块文件（`war3.exe`�
 2. **工具链**：`scripts/ci/ppa_debs.py` 读取 `ubuntu-toolchain-r/test` 的
    `Packages.gz`，挑出每个包**最新的实包**（跳过只有几 KB 的过渡虚包）。
    `setup_toolchain.sh` 下载并用 `dpkg-deb -x` 解包到私有 prefix，
-   同时编译 CMake 3.31。**不执行 `dpkg -i`**，系统 glibc 与 `/usr/lib`
-   里的库保持不变。
+   同时下载 CMake 3.31 的官方 Linux 二进制（按架构选包，不源码编译）。
+   **不执行 `dpkg -i`**，系统 glibc 与 `/usr/lib` 里的库保持不变。
 3. **反编译**：打 Game.dll 语言补丁（仅中文版需要），
    `setup_tools.sh` 准备带 38 个补丁的 x86recomp，`lift.sh` 生成 lifted 代码。
 4. **编译依赖并出包**：SDL3 / glslang / StormLib 用同一套 clang + libstdc++
@@ -46,11 +52,12 @@ WebDAV 目录需要包含 `scripts/lift.sh` 的 10 个模块文件（`war3.exe`�
 Debian 10 的 patchelf 太老，对上百 MB 的二进制做 post-link 改写存在损坏风险。
 这里在**链接阶段**直接把 RUNPATH 写进去，没有任何事后修补：
 
-- 可执行文件：`-Wl,-rpath,$ORIGIN/../lib`
-- 共享库：`-Wl,-rpath,$ORIGIN`
+- 可执行文件（位于 tar 包根目录）：`-Wl,-rpath,$ORIGIN/lib`
+- 共享库（位于 `lib/`）：`-Wl,-rpath,$ORIGIN`
 
 `package_tar.sh` 用 `readelf -d` 校验 RUNPATH 确实存在，不存在就 fail，
-而不是事后再改。tar 包内固定为 `bin/refrozen` + `lib/*.so` 的布局。
+而不是事后再改。tar 包内固定为 `refrozen-linux/refrozen` +
+`refrozen-linux/lib/*.so` 的布局，解压即用。
 
 ## 缓存
 

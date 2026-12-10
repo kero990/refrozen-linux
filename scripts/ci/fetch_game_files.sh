@@ -31,35 +31,50 @@ SPELLINGS=(
   "Storm.dll|Storm.dll storm.dll STORM.DLL"
   "Mss32.dll|Mss32.dll mss32.dll MSS32.DLL"
   "ijl15.dll|ijl15.dll Ijl15.dll IJL15.DLL"
-  "redist/miles/Mp3dec.asi|redist/miles/Mp3dec.asi Mp3dec.asi mp3dec.asi"
-  "redist/miles/Mssfast.m3d|redist/miles/Mssfast.m3d Mssfast.m3d mssfast.m3d"
-  "redist/miles/Msseax2.m3d|redist/miles/Msseax2.m3d Msseax2.m3d msseax2.m3d"
-  "redist/miles/Mssdolby.m3d|redist/miles/Mssdolby.m3d Mssdolby.m3d mssdolby.m3d"
-  "redist/miles/Reverb3.flt|redist/miles/Reverb3.flt Reverb3.flt reverb3.flt"
+  "DIRECTORY/Mp3dec.asi|Mp3dec.asi mp3dec.asi MP3DEC.ASI"
+  "DIRECTORY/Mssfast.m3d|Mssfast.m3d mssfast.m3d MSSFAST.M3D"
+  "DIRECTORY/Msseax2.m3d|Msseax2.m3d msseax2.m3d MSSEAX2.M3D"
+  "DIRECTORY/Mssdolby.m3d|Mssdolby.m3d mssdolby.m3d MSSDOLBY.M3D"
+  "DIRECTORY/Reverb3.flt|Reverb3.flt reverb3.flt REVERB3.FLT"
 )
+# WebDAV servers differ in directory case too; a Windows-format install is
+# usually "Redist/Miles".  All downloads are saved under the lowercase pinned
+# path -- lift.sh's resolve_case handles lookup from there.
+DIR_VARIANTS=("redist/miles" "Redist/Miles" "REDIST/MILES" "Redist/miles" "redist/Miles")
 
 mkdir -p "$OUT"
 for entry in "${SPELLINGS[@]}"; do
   target="${entry%%|*}"
   candidates="${entry#*|}"
-  dest="$OUT/$target"
+  dest="$OUT/${target#DIRECTORY/}"
   mkdir -p "$(dirname "$dest")"
   if [ -f "$dest" ]; then
-    echo "already present: $target"
+    echo "already present: ${target#DIRECTORY/}"
     continue
   fi
   found=""
-  for candidate in $candidates; do
-    if "${CURL[@]}" -I "$BASE/$candidate" >/dev/null 2>&1; then
-      found="$candidate"
-      break
-    fi
-  done
+  if [[ "$target" == DIRECTORY/* ]]; then
+    for dir in "${DIR_VARIANTS[@]}"; do
+      for candidate in $candidates; do
+        if "${CURL[@]}" -I "$BASE/$dir/$candidate" >/dev/null 2>&1; then
+          found="$dir/$candidate"
+          break 2
+        fi
+      done
+    done
+  else
+    for candidate in $candidates; do
+      if "${CURL[@]}" -I "$BASE/$candidate" >/dev/null 2>&1; then
+        found="$candidate"
+        break
+      fi
+    done
+  fi
   if [ -z "$found" ]; then
-    echo "WebDAV missing module: $target (tried: $candidates)" >&2
+    echo "WebDAV missing module: ${target#DIRECTORY/} (tried: $candidates)" >&2
     exit 2
   fi
-  echo "fetch $target  <-  $found"
+  echo "fetch ${target#DIRECTORY/}  <-  $found"
   "${CURL[@]}" "$BASE/$found" -o "$dest"
 done
 
