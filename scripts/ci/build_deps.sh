@@ -10,12 +10,19 @@ PREFIX="${1:?usage: build_deps.sh PREFIX}"
 CMAKE="$PREFIX/bin/cmake"
 CC="${CC:-clang-20}"
 CXX="${CXX:-clang++-20}"
-# env.sh is written by setup_toolchain.sh into RF_DEPS, while this script is
-# given RF_DEPS/deps as its prefix.  Accept both layouts.
-ENV_FILE="$PREFIX/env.sh"
-[ -f "$ENV_FILE" ] || ENV_FILE="$PREFIX/../env.sh"
-# shellcheck source=/dev/null
-. "$ENV_FILE"
+# Callers normally source RF_DEPS/env.sh already (see build-linux.yml), so the
+# needed variables are inherited.  Only fall back to reading the file when the
+# script is invoked standalone.
+if [ -z "${RF_GCC_INSTALL_DIR:-}" ]; then
+  for ENV_FILE in "$PREFIX/../env.sh" "$PREFIX/env.sh" "${RF_DEPS:-}/env.sh"; do
+    if [ -f "$ENV_FILE" ]; then
+      # shellcheck source=/dev/null
+      . "$ENV_FILE"
+      break
+    fi
+  done
+fi
+: "${RF_GCC_INSTALL_DIR:?set RF_GCC_INSTALL_DIR or provide env.sh}"
 
 SDL3_VERSION="3.2.28"
 GLSLANG_VERSION="15.3.0"
