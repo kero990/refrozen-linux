@@ -74,7 +74,10 @@ if [ ! -f "$PREFIX/lib/libstorm.a" ]; then
   echo "building StormLib $STORMLIB_COMMIT"
   curl -fsSL --retry 3 "$STORMLIB_URL" -o "$WORK/stormlib.tar.gz"
   tar -xzf "$WORK/stormlib.tar.gz" -C "$WORK"
-  "$CMAKE" -S "$WORK/StormLib-${STORMLIB_COMMIT}" -B "$WORK/storm-build" \
+  # GitHub strips the leading "v" from tag archives (v3.12.4 -> StormLib-3.12.4).
+  STORM_SRC="$(find "$WORK" -maxdepth 1 -type d -name 'StormLib-*' -print -quit)"
+  [ -n "$STORM_SRC" ] || { echo "cannot locate StormLib source in archive" >&2; exit 1; }
+  "$CMAKE" -S "$STORM_SRC" -B "$WORK/storm-build" \
     "${COMMON[@]}" -DBUILD_TESTING=OFF
   "$CMAKE" --build "$WORK/storm-build" -j "$JOBS"
   "$CMAKE" --install "$WORK/storm-build"

@@ -31,11 +31,11 @@ SPELLINGS=(
   "Storm.dll|Storm.dll storm.dll STORM.DLL"
   "Mss32.dll|Mss32.dll mss32.dll MSS32.DLL"
   "ijl15.dll|ijl15.dll Ijl15.dll IJL15.DLL"
-  "DIRECTORY/Mp3dec.asi|Mp3dec.asi mp3dec.asi MP3DEC.ASI"
-  "DIRECTORY/Mssfast.m3d|Mssfast.m3d mssfast.m3d MSSFAST.M3D"
-  "DIRECTORY/Msseax2.m3d|Msseax2.m3d msseax2.m3d MSSEAX2.M3D"
-  "DIRECTORY/Mssdolby.m3d|Mssdolby.m3d mssdolby.m3d MSSDOLBY.M3D"
-  "DIRECTORY/Reverb3.flt|Reverb3.flt reverb3.flt REVERB3.FLT"
+  "redist/miles/Mp3dec.asi|Mp3dec.asi mp3dec.asi MP3DEC.ASI"
+  "redist/miles/Mssfast.m3d|Mssfast.m3d mssfast.m3d MSSFAST.M3D"
+  "redist/miles/Msseax2.m3d|Msseax2.m3d msseax2.m3d MSSEAX2.M3D"
+  "redist/miles/Mssdolby.m3d|Mssdolby.m3d mssdolby.m3d MSSDOLBY.M3D"
+  "redist/miles/Reverb3.flt|Reverb3.flt reverb3.flt REVERB3.FLT"
 )
 # WebDAV servers differ in directory case too; a Windows-format install is
 # usually "Redist/Miles".  All downloads are saved under the lowercase pinned
@@ -46,14 +46,14 @@ mkdir -p "$OUT"
 for entry in "${SPELLINGS[@]}"; do
   target="${entry%%|*}"
   candidates="${entry#*|}"
-  dest="$OUT/${target#DIRECTORY/}"
+  dest="$OUT/$target"
   mkdir -p "$(dirname "$dest")"
   if [ -f "$dest" ]; then
-    echo "already present: ${target#DIRECTORY/}"
+    echo "already present: $target"
     continue
   fi
   found=""
-  if [[ "$target" == DIRECTORY/* ]]; then
+  if [[ "$target" == redist/miles/* ]]; then
     for dir in "${DIR_VARIANTS[@]}"; do
       for candidate in $candidates; do
         if "${CURL[@]}" -I "$BASE/$dir/$candidate" >/dev/null 2>&1; then
@@ -71,10 +71,10 @@ for entry in "${SPELLINGS[@]}"; do
     done
   fi
   if [ -z "$found" ]; then
-    echo "WebDAV missing module: ${target#DIRECTORY/} (tried: $candidates)" >&2
+    echo "WebDAV missing module: $target (tried: $candidates)" >&2
     exit 2
   fi
-  echo "fetch ${target#DIRECTORY/}  <-  $found"
+  echo "fetch $target  <-  $found"
   "${CURL[@]}" "$BASE/$found" -o "$dest"
 done
 
