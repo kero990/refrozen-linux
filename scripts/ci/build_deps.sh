@@ -40,10 +40,23 @@ GLSLANG_URL="https://github.com/KhronosGroup/glslang/archive/refs/tags/${GLSLANG
 # StormLib comes from Debian's libstorm-dev; platform.sh finds -lstorm in the
 # system multiarch library directories.
 
+# A restored cache may hold an SDL3 built before the audio backends were
+# enabled.  The stamp records the configure options; if it is missing or
+# stale, rebuild SDL3 even though the .a file exists.
+SDL_STAMP="$PREFIX/lib/.sdl3-audio-backends"
+SDL_WANT="alsa=on,pulseaudio=on,shared=on"
 if [ -f "$PREFIX/lib/libSDL3.a" ] && \
-   [ -f "$PREFIX/lib/libglslang.a" ]; then
-  echo "deps already present in $PREFIX"
+   [ -f "$PREFIX/lib/libglslang.a" ] && \
+   [ -f "$SDL_STAMP" ] && \
+   [ "$(cat "$SDL_STAMP")" = "$SDL_WANT" ]; then
+  echo "deps already present in $PREFIX (SDL audio stamp ok)"
   exit 0
+fi
+# Drop a stale SDL3 so the build step below actually reconfigures it.
+if [ -f "$PREFIX/lib/libSDL3.a" ] && \
+   { [ ! -f "$SDL_STAMP" ] || [ "$(cat "$SDL_STAMP")" != "$SDL_WANT" ]; }; then
+  echo "cached SDL3 lacks audio backends; rebuilding"
+  rm -f "$PREFIX/lib/libSDL3.a" "$SDL_STAMP"
 fi
 
 mkdir -p "$PREFIX/lib" "$PREFIX/include"
@@ -84,6 +97,7 @@ if [ ! -f "$PREFIX/lib/libSDL3.a" ]; then
   done
   "$CMAKE" --build "$WORK/sdl3-build" -j "$JOBS"
   "$CMAKE" --install "$WORK/sdl3-build"
+  printf '%s' "$SDL_WANT" > "$SDL_STAMP"
 fi
 
 # --- glslang ---------------------------------------------------------------
