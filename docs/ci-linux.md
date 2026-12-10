@@ -6,8 +6,10 @@ War3 1.26a 文件编出一份可在 Debian 10（glibc 2.28）上运行的绿色 
 
 ## 触发方式
 
-- `workflow_dispatch`：手动跑，适合验证缓存和新 PPA 版本。
-- `push` 到 `main` 且改动了源码 / 脚本 / 补丁 / 配置时自动跑。
+**仅手动触发**（`workflow_dispatch`，GitHub 网页的 Actions 页点 "Run workflow"）。
+刻意不绑定 `push`：改 README、文档或元数据不应触发一次昂贵的反编译 + 全量编译，
+而构建又依赖 WebDAV secrets 和玩家自己的 1.26a 文件，不适合每次 push 都跑。
+改完源码/补丁后如需验证，手动触发即可。
 
 矩阵同时构建 `arm64`（`ubuntu-24.04-arm`）与 `x86_64`（`ubuntu-24.04`），
 两者都在 `debian:10` 容器内**原生**编译，不交叉编译。

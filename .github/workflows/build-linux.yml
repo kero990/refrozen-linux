@@ -6,17 +6,11 @@
 # stable (clang sysroot additions, CMake, SDL3, glslang, StormLib) is cached.
 name: Linux build (low glibc)
 
+# Manual trigger only: editing docs/README must not burn a full rebuild.
+# The build needs WebDAV secrets and downloads+recompiles the player's own
+# 1.26a files each run, so it is intentionally not tied to push events.
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - "src/**"
-      - "scripts/**"
-      - "patches/**"
-      - "config/**"
-      - "CMakeLists.txt"
-      - ".github/workflows/build-linux.yml"
 
 permissions:
   contents: read
