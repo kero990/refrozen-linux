@@ -145,7 +145,9 @@ jobs:
           export STORM_ROOT="$RF_DEPS/deps"
           export glslang_DIR="$RF_DEPS/deps/lib/cmake/glslang"
           # msvcr80.dll is hash-pinned and fetched from the project's own source.
-          scripts/linux/fetch_crt.sh --out game/native-install
+          # Upstream keeps this script at mode 0644, so invoke it via bash
+          # instead of relying on the executable bit (avoids diverging upstream).
+          bash scripts/linux/fetch_crt.sh --out game/native-install
           GAME_DLL="$(find game/native-install -maxdepth 1 -iname 'game.dll' -print -quit)"
           if [ -n "$GAME_DLL" ]; then
             python3 -I scripts/linux/patch_gamedll.py "$GAME_DLL" --patch
