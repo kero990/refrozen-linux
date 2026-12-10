@@ -1,9 +1,11 @@
 # Build a low-glibc Linux binary from the player's own War3 1.26a files.
 #
-# No game data is stored in this repository or uploaded as an artifact.  The
+# No game data is stored in this repository or published in a release.  The
 # game binaries and the gcc-14 libstdc++ are supplied at run time (WebDAV and
 # ubuntu-toolchain-r/test respectively); everything that is expensive and
 # stable (clang sysroot additions, CMake, SDL3, glslang, StormLib) is cached.
+# Artifacts are only a short-lived internal hand-off between the matrix build
+# legs and the single publish job; the deliverable is a GitHub Release.
 name: Linux build (low glibc)
 
 # Manual trigger only: editing docs/README must not burn a full rebuild.
@@ -13,10 +15,12 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
+    permissions:
+      contents: read
     concurrency:
       group: linux-build-${{ github.ref }}-${{ matrix.arch }}
       cancel-in-progress: true
@@ -54,7 +58,7 @@ jobs:
           apt-get install -y --no-install-recommends \
             ca-certificates curl git gnupg python3 ninja-build pkg-config xz-utils \
             unzip file binutils libstorm-dev libavformat-dev libavcodec-dev libavutil-dev \
-            libswscale-dev libvulkan-dev libasound2-dev zlib1g-dev \
+            libswscale-dev libvulkan-dev libasound2-dev libpulse-dev zlib1g-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev \
             libxi-dev libxss-dev libxrender-dev libxinerama-dev
           apt-get clean
@@ -166,16 +170,84 @@ jobs:
       - name: Package tar
         run: |
           set -eu
+          . "$RF_DEPS/env.sh"
+          # Bundle the PPA libstdc++/libgcc_s so the binary does not depend on
+          # the host's (often older) libstdc++ and its GLIBCXX symbols.
+          # libstdc++.so.6 is in usr/lib/<triplet>, libgcc_s.so.1 may be in
+          # either usr/lib/<triplet> or lib/<triplet>; search the whole prefix.
+          LIBSTDCXX="$(find "$RF_DEPS/gcc14" -name 'libstdc++.so.6' -print -quit)"
+          LIBGCC_S="$(find "$RF_DEPS/gcc14" -name 'libgcc_s.so.1' -print -quit)"
+          [ -n "$LIBSTDCXX" ] || { echo "libstdc++.so.6 not found in gcc14 prefix" >&2; exit 1; }
+          [ -n "$LIBGCC_S" ] || { echo "libgcc_s.so.1 not found in gcc14 prefix" >&2; exit 1; }
+          echo "bundling: $LIBSTDCXX"
+          echo "bundling: $LIBGCC_S"
           "$GITHUB_WORKSPACE/refrozen/scripts/ci/package_tar.sh" \
             "$GITHUB_WORKSPACE/refrozen/build/linux" \
-            "$GITHUB_WORKSPACE/refrozen/dist/refrozen-linux-${{ matrix.arch }}.tar.xz"
+            "$GITHUB_WORKSPACE/refrozen/dist/refrozen-linux-${{ matrix.arch }}.tar.xz" \
+            "$LIBSTDCXX" "$LIBGCC_S"
 
-      - name: Upload binary package
+      # Internal hand-off to the single publish job below.  Matrix legs run on
+      # different runners, so artifacts are the only way to collect both tars;
+      # the user-facing deliverable is the GitHub Release, not these artifacts.
+      - name: Stage binary package for release
         uses: actions/upload-artifact@v4
         with:
-          name: refrozen-linux-${{ matrix.arch }}
+          name: dist-${{ matrix.arch }}
           path: |
             refrozen/dist/*.tar.xz
             refrozen/dist/*.sha256
-          retention-days: 14
+          retention-days: 1
           if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: publish-release-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - name: Download both architectures
+        uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: dist
+
+      - name: List release assets
+        run: |
+          set -eu
+          ls -l dist/
+          for f in dist/*.tar.xz dist/*.sha256; do
+            [ -f "$f" ] || { echo "missing asset: $f" >&2; exit 1; }
+          done
+
+      # v0.2.1 already exists on this fork (inherited from upstream at fork
+      # time).  The action reuses the tag and only refreshes assets/body, which
+      # is exactly the "version aligned with upstream" intent.  No new tag is
+      # created and no other release (e.g. the CRT asset tag) is touched.
+      - name: Publish release v0.2.1
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.2.1
+          name: reFrozen Linux v0.2.1
+          body: |
+            低 glibc（Debian 10 / glibc 2.28）Linux 绿色包，功能与上游
+            `retronative/refrozen` v0.2.1 对齐。两个架构均为 Debian 10 容器内
+            原生编译：x86_64 与 arm64。解压后运行 `refrozen-linux/refrozen --game <目录>`。
+
+            **不含任何游戏资源**：请用自己合法持有的 War3 1.26a 文件运行。
+            `msvcr80.dll`（VC++ 2005 SP1 CRT）由使用者自备，不随包分发。
+
+            资产：
+            - `refrozen-linux-x86_64.tar.xz` / `.sha256`
+            - `refrozen-linux-arm64.tar.xz` / `.sha256`
+
+            包内已随附工具链的 libstdc++.so.6 与 libgcc_s.so.1，无需依赖宿主
+            的旧版 libstdc++。音频走 SDL3 的 pulseaudio 后端（运行时 dlopen
+            `libpulse.so.0`），兼容原生 PulseAudio 与 PipeWire 的
+            pipewire-pulse 兼容层；无声时游戏按 Windows 语义弹提示后继续。
+          files: |
+            dist/*.tar.xz
+            dist/*.sha256
+          fail_on_unmatched_files: true
+          generate_release_notes: false

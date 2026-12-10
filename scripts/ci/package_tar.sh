@@ -7,11 +7,17 @@
 # Layout: the executable sits at the archive root with RUNPATH $ORIGIN/lib,
 # and the libraries live in ./lib next to it.
 #
-#   scripts/ci/package_tar.sh BUILD_DIR OUTPUT.tar.xz
+#   scripts/ci/package_tar.sh BUILD_DIR OUTPUT.tar.xz [EXTRA_LIB ...]
+# Extra libs are runtime libraries from the toolchain prefix (libstdc++.so.6,
+# libgcc_s.so.1).  They are copied as-is and skip check_rpath: system libs do
+# not carry a $ORIGIN RUNPATH, but the executable's RUNPATH ($ORIGIN/lib) finds
+# them in lib/ directly.
 set -euo pipefail
 
-BUILD="${1:?usage: package_tar.sh BUILD_DIR OUTPUT.tar.xz}"
-OUTPUT="${2:?usage: package_tar.sh BUILD_DIR OUTPUT.tar.xz}"
+BUILD="${1:?usage: package_tar.sh BUILD_DIR OUTPUT.tar.xz [EXTRA_LIB ...]}"
+OUTPUT="${2:?usage: package_tar.sh BUILD_DIR OUTPUT.tar.xz [EXTRA_LIB ...]}"
+shift 2
+EXTRA_LIBS=("$@")
 EXE="$BUILD/refrozen"
 [ -f "$EXE" ] || { echo "no executable: $EXE" >&2; exit 1; }
 
@@ -43,6 +49,16 @@ while IFS= read -r -d '' lib; do
 done < <(find "$BUILD" -type f -name 'lib*.so' -print0)
 
 [ "$count" -gt 0 ] || { echo "no shared libraries found under $BUILD" >&2; exit 1; }
+
+# Toolchain runtime libraries.  Without these the binary picks up the host's
+# older libstdc++ and dies with "version GLIBCXX_3.4.xx not found".
+for lib in "${EXTRA_LIBS[@]}"; do
+  [ -f "$lib" ] || { echo "extra library not found: $lib" >&2; exit 1; }
+  # Copy the real SONAME file, never a symlink into the build host's prefix.
+  resolved="$(readlink -f "$lib")"
+  install -m 644 "$resolved" "$STAGE/refrozen-linux/lib/$(basename "$lib")"
+  echo "bundled toolchain lib: $(basename "$lib")"
+done
 
 # Safety net: a package must never contain game assets, whatever got dropped
 # into the build tree (name check only; no file contents are copied).

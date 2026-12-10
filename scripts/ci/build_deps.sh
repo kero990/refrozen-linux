@@ -70,7 +70,18 @@ if [ ! -f "$PREFIX/lib/libSDL3.a" ]; then
   "$CMAKE" -S "$WORK/SDL3-${SDL3_VERSION}" -B "$WORK/sdl3-build" \
     "${COMMON[@]}" \
     -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF \
-    -DSDL_INSTALL_TESTS=OFF -DSDL_ALSA=OFF -DSDL_PULSEAUDIO=OFF
+    -DSDL_INSTALL_TESTS=OFF \
+    -DSDL_ALSA=ON -DSDL_PULSEAUDIO=ON \
+    -DSDL_ALSA_SHARED=ON -DSDL_PULSEAUDIO_SHARED=ON
+  # A missing dev header makes SDL silently drop that backend (warning only).
+  # Fail here instead of shipping a silent binary.
+  for macro in SDL_AUDIO_DRIVER_ALSA SDL_AUDIO_DRIVER_PULSEAUDIO; do
+    if ! grep -REq "^#define[[:space:]]+${macro}([[:space:]]|$)" \
+        "$WORK/sdl3-build" --include='*.h'; then
+      echo "SDL3 was built without ${macro}: check libasound2-dev / libpulse-dev" >&2
+      exit 1
+    fi
+  done
   "$CMAKE" --build "$WORK/sdl3-build" -j "$JOBS"
   "$CMAKE" --install "$WORK/sdl3-build"
 fi

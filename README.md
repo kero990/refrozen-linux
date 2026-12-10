@@ -14,16 +14,16 @@
 **在上游基础上做的修改**（相对上游主要是平台化、测试与构建/运行修复）：
 
 - **原生 Linux 支持**：x86-64 与 ARM64 原生编译，不交叉编译；统一的 `scripts/platform.sh`（含大小写不敏感路径解析 `resolve_case`）、`scripts/linux/install.sh` 安装器、启动器路径解析（`--game` 目录/文件名大小写与空格都能识别）。
-- **低 glibc 构建链**：CI 在 `debian:10` 容器内用 clang-20 + GCC 14 的 libstdc++（解包到私有 prefix，不动系统库）编译，覆盖 glibc 2.28；CMake / SDL3 / glslang 预编译缓存。
+- **低 glibc 构建链**：CI 在 `debian:10` 容器内用 clang-20 + GCC 14 的 libstdc++（解包到私有 prefix，不动系统库）编译，覆盖 glibc 2.28；CMake / SDL3 / glslang 预编译缓存。绿色包会随附工具链的 `libstdc++.so.6` / `libgcc_s.so.1`，不依赖宿主机的旧版 libstdc++。
 - **x86recomp 补丁链**：在原有补丁之上新增/维护 39 个补丁（如 0033 LLVM demangler 自动探测、0034 FFmpeg 4.x 兼容、0035/0038 `libdl`/`pthread` 链接、0037 非对齐原子安全、0039 测试的 `WarnF` 桩）。
-- **运行时修复**：`guest_atomic.h` 把非对齐原子走互斥量串行化，解决 ARM64 上加载地图 / 进入局域网时的 `SIGBUS`（x86 的 split-lock 语义）；中文版 1.26a 的语言检测补丁在安装时自动打；无音频设备时按 Windows 语义返回 `MMSYSERR_NODRIVER`，游戏静音继续。
-- **构建与打包**：不靠 patchelf，链接期写入 `$ORIGIN` RUNPATH；CI 用 WebDAV 提供玩家自有游戏文件、GitHub Release 提供固定哈希的 VC++ 运行库，绿色包里只有二进制；CI 改为**仅手动触发**，改文档不会触发一次昂贵的重编译。
+- **运行时修复**：`guest_atomic.h` 把非对齐原子走互斥量串行化，解决 ARM64 上加载地图 / 进入局域网时的 `SIGBUS`（x86 的 split-lock 语义）；中文版 1.26a 的语言检测补丁在安装时自动打；无音频设备时按 Windows 语义返回 `MMSYSERR_NODRIVER`，游戏静音继续。SDL3 静态编入时开启 ALSA / PulseAudio 后端，运行时 `dlopen libpulse.so.0`，兼容原生 PulseAudio 与 PipeWire 的 `pipewire-pulse` 兼容层（Arch / Fedora 34+ 等新系统）。
+- **构建与打包**：不靠 patchelf，链接期写入 `$ORIGIN` RUNPATH；CI 用 WebDAV 提供玩家自有游戏文件、GitHub Release 提供固定哈希的 VC++ 运行库，绿色包里只有二进制；CI 改为**仅手动触发**，改文档不会触发一次昂贵的重编译。构建产物以 GitHub Release（tag `v0.2.1`，与上游版本号对齐）发布，不依赖 Actions 工件定期过期。
 
 详细的根因、验证记录与已知限制见 [`docs/linux-port.md`](docs/linux-port.md) 与 [`docs/ci-linux.md`](docs/ci-linux.md)。
 
 ## 2. 使用方法（二进制绿色包）
 
-从本仓库的 **Actions 构建产物**（`refrozen-linux-x86_64.tar.xz` / `refrozen-linux-arm64.tar.xz`，各带 `.sha256`）下载对应架构的绿色包，解压即用：
+从本仓库的 **GitHub Release**（[`v0.2.1`](https://github.com/kero990/refrozen-linux/releases/tag/v0.2.1)，与上游版本号对齐）下载对应架构的绿色包 `refrozen-linux-x86_64.tar.xz` / `refrozen-linux-arm64.tar.xz`（各带 `.sha256`），解压即用：
 
 ```sh
 tar -xJf refrozen-linux-x86_64.tar.xz
@@ -31,7 +31,7 @@ cd refrozen-linux
 ./refrozen --game <你的 War3 1.26a 安装目录>
 ```
 
-包内布局固定为：`refrozen`（可执行文件）在根目录，`lib/*.so` 在 `lib/` 下，RUNPATH 已写好，整体可 relocation，不需要安装到系统目录，也不需要 patchelf。
+包内布局固定为：`refrozen`（可执行文件）在根目录，`lib/*.so` 在 `lib/` 下（运行时库 + 随附的 `libstdc++.so.6` / `libgcc_s.so.1`），RUNPATH 已写好，整体可 relocation，不需要安装到系统目录，也不需要 patchelf。校验和可用 `sha256sum -c refrozen-linux-x86_64.tar.xz.sha256` 检查。
 
 **运行参数**
 
@@ -69,7 +69,7 @@ cd refrozen-linux
 VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json ./refrozen --game <目录>
 ```
 
-无音频设备时游戏会提示"声音将被取消"并继续，不影响进入游戏。
+音频走 SDL3 的 PulseAudio 后端，运行时加载系统的 `libpulse.so.0`：原生 PulseAudio 和 PipeWire 的 `pipewire-pulse` 兼容层都可用（Arch / Fedora 34+ / Ubuntu 22.10+ / Debian 12+ 默认走后者）。无音频设备时游戏会提示"声音将被取消"并继续，不影响进入游戏。
 
 ## 3. 从源码编译
 

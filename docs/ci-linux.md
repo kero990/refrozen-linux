@@ -57,7 +57,26 @@ CI 源。fork 本项目者可设置 `CRT_URL` 指向自己托管的副本。
 4. **编译依赖并出包**：SDL3 / glslang 用同一套 clang + libstdc++ 静态编进缓存
    prefix，StormLib 直接使用 Debian 的 `libstorm-dev`（`platform.sh` 的
    系统库 fallback）；随后 configure + Ninja 全量构建。
-   `package_tar.sh` 打 `refrozen-linux-<arch>.tar.xz` 并附 `.sha256`。
+   `package_tar.sh` 打 `refrozen-linux-<arch>.tar.xz` 并附 `.sha256`，同时把
+   工具链 prefix 里的 `libstdc++.so.6` / `libgcc_s.so.1` 拷进包内 `lib/`
+   （否则目标机加载的是宿主旧版 libstdc++，会报 GLIBCXX 版本不支持）。
+
+SDL3 以 `SDL_STATIC=ON` 静态链进主二进制；音频后端需在编译期打开
+`SDL_ALSA` / `SDL_PULSEAUDIO`（`*_SHARED=ON`，运行时 dlopen，不引入链接期
+依赖）。CI 的 apt 列表含 `libasound2-dev` 与 `libpulse-dev`，`build_deps.sh`
+会在配置后检查 `SDL_AUDIO_DRIVER_ALSA` / `SDL_AUDIO_DRIVER_PULSEAUDIO`
+两个宏确实生成，缺头文件就直接失败，避免静默产出无声包。运行时加载的
+`libpulse.so.0` 由原生 PulseAudio 或 PipeWire 的 `pipewire-pulse` 兼容层
+提供，因此 Arch / Fedora 34+ 等新系统同样有声。
+
+## 产物发布
+
+矩阵两架构在 `build` job 各自出包，经短期 artifact（仅内部传递，`retention-days: 1`）
+交给唯一的 `publish` job，用 `softprops/action-gh-release` 发布到 tag
+**`v0.2.1`**（该 tag 从上游 fork 时继承，与上游版本号对齐；复用已有 tag，
+只刷新资产与说明，不新建 tag、不触碰 CRT 的 `crt-8.0.50727.762` release）。
+用户下载的是 Release 资产，而非会过期的 Actions 工件。发布 job 单独设
+`concurrency` 串行化，避免并发写同一 release。
 
 ## 为什么不用 patchelf
 
@@ -80,7 +99,8 @@ Debian 10 的 patchelf 太老，对上百 MB 的二进制做 post-link 改写存
 
 PPA 版本是**动态发现**的：CI 不写死版本号，而是从 `Packages.gz` 拿当前
 最新的实包及其 SHA-256；版本变了 manifest 哈希就变，缓存自然重建。
-游戏文件不进缓存，也不进 artifact（artifact 只有二进制 tar 与校验和）。
+游戏文件不进缓存，也不进发布资产（Release 只有二进制 tar 与校验和；
+短生命周期 artifact 仅作矩阵到发布 job 的内部传递）。
 
 ## 已知约束
 
