@@ -79,7 +79,9 @@ jobs:
           printf 'deb [signed-by=/usr/share/keyrings/llvm-archive-keyring.gpg] http://apt.llvm.org/buster/ llvm-toolchain-buster-20 main\n' \
             > /etc/apt/sources.list.d/llvm.list
           apt-get update -o Acquire::Check-Valid-Until=false
-          apt-get install -y --no-install-recommends clang-20 lld-20
+          # llvm-20-dev supplies <llvm/Demangle/Demangle.h> and
+          # libLLVMDemangle.a, required by the x86recomp demangler patch.
+          apt-get install -y --no-install-recommends clang-20 lld-20 llvm-20-dev
           clang-20 --version | head -1
 
       # The PPA rotates packages; the manifest of real (non-transitional) debs
