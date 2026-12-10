@@ -1,0 +1,75 @@
+# Linux CI：低 glibc 二进制构建
+
+本仓库是 `retronative/refrozen` 的 fork。CI 只做一件事：用玩家**自己提供**的
+War3 1.26a 文件编出一份可在 Debian 10（glibc 2.28）上运行的绿色 tar 包。
+仓库与 CI 产物都不含任何游戏资源：资源由 WebDAV 在运行时提供，用完即弃。
+
+## 触发方式
+
+- `workflow_dispatch`：手动跑，适合验证缓存和新 PPA 版本。
+- `push` 到 `main` 且改动了源码 / 脚本 / 补丁 / 配置时自动跑。
+
+矩阵同时构建 `arm64`（`ubuntu-24.04-arm`）与 `x86_64`（`ubuntu-24.04`），
+两者都在 `debian:10` 容器内**原生**编译，不交叉编译。
+
+## 需要的仓库 secret
+
+| Secret | 用途 |
+| --- | --- |
+| `WEBDAV_URL` | 玩家游戏文件所在的 WebDAV 目录（例如 `https://dav.example/refrozen`）。 |
+| `WEBDAV_USER` / `WEBDAV_PASS` | 可选；WebDAV 需要 Basic 认证时填写。 |
+
+WebDAV 目录需要包含 `scripts/lift.sh` 的 10 个模块文件（`war3.exe`、
+`game.dll`、`Storm.dll`、`Mss32.dll`、`ijl15.dll`，以及
+`redist/miles/` 下的 `Mp3dec.asi`/`Mssfast.m3d`/`Msseax2.m3d`/
+`Mssdolby.m3d`/`Reverb3.flt`）。`msvcr80.dll` 由项目自带的
+`fetch_crt.sh` 按固定 SHA-256 拉取，不必放进去。文件名大小写不敏感：
+脚本会尝试几种常见写法；`war3.exe` 会按 1.26a 的固定哈希校验。
+
+## 构建流程
+
+1. **取游戏文件**：`scripts/ci/fetch_game_files.sh` 从 WebDAV 逐文件下载，
+   校验 `war3.exe` 的 SHA-256，写入 `game/native-install/`（`.gitignore`）。
+2. **工具链**：`scripts/ci/ppa_debs.py` 读取 `ubuntu-toolchain-r/test` 的
+   `Packages.gz`，挑出每个包**最新的实包**（跳过只有几 KB 的过渡虚包）。
+   `setup_toolchain.sh` 下载并用 `dpkg-deb -x` 解包到私有 prefix，
+   同时编译 CMake 3.31。**不执行 `dpkg -i`**，系统 glibc 与 `/usr/lib`
+   里的库保持不变。
+3. **反编译**：打 Game.dll 语言补丁（仅中文版需要），
+   `setup_tools.sh` 准备带 38 个补丁的 x86recomp，`lift.sh` 生成 lifted 代码。
+4. **编译依赖并出包**：SDL3 / glslang / StormLib 用同一套 clang + libstdc++
+   静态编进缓存 prefix；随后 configure + Ninja 全量构建。
+   `package_tar.sh` 打 `refrozen-linux-<arch>.tar.xz` 并附 `.sha256`。
+
+## 为什么不用 patchelf
+
+Debian 10 的 patchelf 太老，对上百 MB 的二进制做 post-link 改写存在损坏风险。
+这里在**链接阶段**直接把 RUNPATH 写进去，没有任何事后修补：
+
+- 可执行文件：`-Wl,-rpath,$ORIGIN/../lib`
+- 共享库：`-Wl,-rpath,$ORIGIN`
+
+`package_tar.sh` 用 `readelf -d` 校验 RUNPATH 确实存在，不存在就 fail，
+而不是事后再改。tar 包内固定为 `bin/refrozen` + `lib/*.so` 的布局。
+
+## 缓存
+
+| 缓存 | key 组成 | 失效条件 |
+| --- | --- | --- |
+| 工具链 prefix（gcc14 + CMake） | 架构 + PPA manifest SHA-256 + 脚本哈希 | PPA 轮换版本、脚本改动 |
+| 依赖 prefix（SDL3/glslang/StormLib） | 架构 + PPA manifest SHA-256 + 脚本哈希 | 工具链变化、脚本改动 |
+
+PPA 版本是**动态发现**的：CI 不写死版本号，而是从 `Packages.gz` 拿当前
+最新的实包及其 SHA-256；版本变了 manifest 哈希就变，缓存自然重建。
+游戏文件不进缓存，也不进 artifact（artifact 只有二进制 tar 与校验和）。
+
+## 已知约束
+
+- x86recomp 的 142 个源文件用了 24 处 `std::print`（C++23），因此必须
+  GCC 14+ 的 libstdc++；不能用 buster 自带的 gcc8，也不能混用 libc++
+  （会让所有依赖都得统一用 libc++ 重编）。
+- `apt.llvm.org` 已停止维护 buster，但仓库目录仍在线；buster 目录里
+  可用的最高版本是 **clang-20**（21/22 只有残留配置，无实际包）。
+- 首次运行会下载 LLVM 20 与编译 SDL3/glslang/CMake，耗时较长；
+  后续命中缓存后只有 lift + 游戏编译。
+- 该 workflow 不会在 pull request 上运行（PR 拿不到 WebDAV secrets）。

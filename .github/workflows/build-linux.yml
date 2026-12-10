@@ -1,0 +1,177 @@
+# Build a low-glibc Linux binary from the player's own War3 1.26a files.
+#
+# No game data is stored in this repository or uploaded as an artifact.  The
+# game binaries and the gcc-14 libstdc++ are supplied at run time (WebDAV and
+# ubuntu-toolchain-r/test respectively); everything that is expensive and
+# stable (clang sysroot additions, CMake, SDL3, glslang, StormLib) is cached.
+name: Linux build (low glibc)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "scripts/**"
+      - "patches/**"
+      - "config/**"
+      - "CMakeLists.txt"
+      - ".github/workflows/build-linux.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    concurrency:
+      group: linux-build-${{ github.ref }}-${{ matrix.arch }}
+      cancel-in-progress: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            deb_arch: arm64
+          - runner: ubuntu-24.04
+            arch: x86_64
+            deb_arch: amd64
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: debian:10
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      RF_DEPS: /tmp/refrozen-deps
+      CC: clang-20
+      CXX: clang++-20
+      LLVM_ROOT: /usr/lib/llvm-20
+      CMAKE_PRESET: release
+    steps:
+      # Install git in the container first, then clone the repository ourselves
+      # instead of using checkout: this keeps dependency discovery entirely in
+      # shell/python.  The cache/upload actions use Node 20, which runs on the
+      # buster glibc 2.28.
+      - name: Base packages (Debian 10 archive)
+        run: |
+          set -eu
+          printf 'deb [check-valid-until=no] http://archive.debian.org/debian buster main\n' > /etc/apt/sources.list
+          printf 'deb [check-valid-until=no] http://archive.debian.org/debian-security buster/updates main\n' >> /etc/apt/sources.list
+          apt-get update -o Acquire::Check-Valid-Until=false
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl git gnupg python3 ninja-build pkg-config xz-utils \
+            file binutils libavformat-dev libavcodec-dev libavutil-dev \
+            libswscale-dev libvulkan-dev libasound2-dev libx11-dev zlib1g-dev
+          apt-get clean
+
+      - name: Check out fork
+        run: |
+          set -eu
+          git clone --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" "$GITHUB_WORKSPACE/refrozen"
+          echo "checked out $(git -C "$GITHUB_WORKSPACE/refrozen" rev-parse --short HEAD)"
+
+      - name: clang-20 from apt.llvm.org (buster repo)
+        run: |
+          set -eu
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
+            | gpg --dearmor > /usr/share/keyrings/llvm-archive-keyring.gpg
+          printf 'deb [signed-by=/usr/share/keyrings/llvm-archive-keyring.gpg] http://apt.llvm.org/buster/ llvm-toolchain-buster-20 main\n' \
+            > /etc/apt/sources.list.d/llvm.list
+          apt-get update -o Acquire::Check-Valid-Until=false
+          apt-get install -y --no-install-recommends clang-20 lld-20
+          clang-20 --version | head -1
+
+      # The PPA rotates packages; the manifest of real (non-transitional) debs
+      # is the cache key, so a rotation invalidates only the toolchain cache.
+      - name: Resolve current gcc-14 debs
+        id: ppa
+        run: |
+          set -eu
+          python3 "$GITHUB_WORKSPACE/refrozen/scripts/ci/ppa_debs.py" "${{ matrix.deb_arch }}" \
+            > "$RUNNER_TEMP/ppa.json"
+          echo "hash=$(sha256sum "$RUNNER_TEMP/ppa.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); [print(p["package"], p["version"]) for p in m["packages"]]' "$RUNNER_TEMP/ppa.json"
+
+      - name: Cache toolchain prefix
+        id: toolchain_cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.RF_DEPS }}
+          key: rf-toolchain-${{ matrix.arch }}-${{ steps.ppa.outputs.hash }}-${{ hashFiles('refrozen/scripts/ci/setup_toolchain.sh', 'refrozen/scripts/ci/ppa_debs.py') }}
+
+      - name: Build toolchain prefix
+        if: steps.toolchain_cache.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          "$GITHUB_WORKSPACE/refrozen/scripts/ci/setup_toolchain.sh" "$RF_DEPS" "$RUNNER_TEMP/ppa.json"
+
+      - name: Cache dependency prefix
+        id: deps_cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.RF_DEPS }}/deps
+          key: rf-deps-${{ matrix.arch }}-${{ steps.ppa.outputs.hash }}-${{ hashFiles('refrozen/scripts/ci/build_deps.sh') }}
+          restore-keys: rf-deps-${{ matrix.arch }}-
+
+      - name: Build SDL3 / glslang / StormLib
+        if: steps.deps_cache.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          # shellcheck disable=SC1090
+          . "$RF_DEPS/env.sh"
+          "$GITHUB_WORKSPACE/refrozen/scripts/ci/build_deps.sh" "$RF_DEPS/deps"
+
+      - name: Fetch game files from WebDAV
+        env:
+          WEBDAV_URL: ${{ secrets.WEBDAV_URL }}
+          WEBDAV_USER: ${{ secrets.WEBDAV_USER }}
+          WEBDAV_PASS: ${{ secrets.WEBDAV_PASS }}
+        run: |
+          set -eu
+          "$GITHUB_WORKSPACE/refrozen/scripts/ci/fetch_game_files.sh" "$GITHUB_WORKSPACE/refrozen/game/native-install"
+
+      - name: Prepare, lift, compile
+        run: |
+          set -eu
+          cd "$GITHUB_WORKSPACE/refrozen"
+          # shellcheck disable=SC1090
+          . "$RF_DEPS/env.sh"
+          export CXXFLAGS="--gcc-install-dir=$RF_GCC_INSTALL_DIR ${CXXFLAGS:-}"
+          export CFLAGS="--gcc-install-dir=$RF_GCC_INSTALL_DIR ${CFLAGS:-}"
+          export PATH="$RF_DEPS/bin:$RF_DEPS/deps/bin:$PATH"
+          export PKG_CONFIG_PATH="$RF_DEPS/deps/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+          export CMAKE_PREFIX_PATH="$RF_DEPS/deps"
+          export STORM_ROOT="$RF_DEPS/deps"
+          export glslang_DIR="$RF_DEPS/deps/lib/cmake/glslang"
+          # msvcr80.dll is hash-pinned and fetched from the project's own source.
+          scripts/linux/fetch_crt.sh --out game/native-install
+          GAME_DLL="$(find game/native-install -maxdepth 1 -iname 'game.dll' -print -quit)"
+          if [ -n "$GAME_DLL" ]; then
+            python3 -I scripts/linux/patch_gamedll.py "$GAME_DLL" --patch
+          fi
+          scripts/setup_tools.sh
+          scripts/lift.sh
+          # RUNPATH is written at link time; no post-link binary patching.
+          "$RF_DEPS/bin/cmake" -S . -B build/linux -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" \
+            -DRECOMP_LLVM_ROOT="$LLVM_ROOT" \
+            -DCMAKE_EXE_LINKER_FLAGS="-Wl,-rpath,\$ORIGIN/../lib" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-rpath,\$ORIGIN"
+          "$RF_DEPS/bin/cmake" --build build/linux -j "$(nproc)"
+
+      - name: Package tar
+        run: |
+          set -eu
+          "$GITHUB_WORKSPACE/refrozen/scripts/ci/package_tar.sh" \
+            "$GITHUB_WORKSPACE/refrozen/build/linux" \
+            "$GITHUB_WORKSPACE/refrozen/dist/refrozen-linux-${{ matrix.arch }}.tar.xz"
+
+      - name: Upload binary package
+        uses: actions/upload-artifact@v4
+        with:
+          name: refrozen-linux-${{ matrix.arch }}
+          path: |
+            refrozen/dist/*.tar.xz
+            refrozen/dist/*.sha256
+          retention-days: 14
+          if-no-files-found: error
