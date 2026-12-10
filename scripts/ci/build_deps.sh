@@ -51,6 +51,7 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 COMMON=(
+  -G Ninja
   -DCMAKE_INSTALL_PREFIX="$PREFIX"
   -DCMAKE_BUILD_TYPE=Release
   -DCMAKE_C_COMPILER="$CC"
