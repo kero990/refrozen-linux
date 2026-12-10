@@ -51,7 +51,16 @@ cmake --preset "$RF_CMAKE_PRESET" \
   "${offline_args[@]}"
 cmake --build --preset "$RF_CMAKE_PRESET"
 
-"$RF_CC" -O2 -Wall $RF_STORM_CFLAGS "$ROOT/scripts/mpq_extract.c" \
+# StormLib API drift: upstream StormLib (and the vendored source build)
+# declares SErrGetLastError(), while Debian's libstorm-dev (9.22) only
+# declares GetLastError().  Probe the installed headers and map the name so
+# mpq_extract.c builds against either without a source #ifdef.
+RF_STORM_ERR_DEFINE=""
+if ! printf '#include <StormLib.h>\nint main(void){return (int)SErrGetLastError();}\n' \
+     | "$RF_CC" $RF_STORM_CFLAGS -x c - -c -o /dev/null 2>/dev/null; then
+  RF_STORM_ERR_DEFINE="-DSErrGetLastError=GetLastError"
+fi
+"$RF_CC" -O2 -Wall $RF_STORM_CFLAGS $RF_STORM_ERR_DEFINE "$ROOT/scripts/mpq_extract.c" \
   $RF_STORM_LIBS -o "$ROOT/build/mpq_extract"
 "$RF_CC" -O2 -Wall -Wextra "$ROOT/scripts/bnupdate_patch.c" \
   -o "$ROOT/build/bnupdate_patch"
