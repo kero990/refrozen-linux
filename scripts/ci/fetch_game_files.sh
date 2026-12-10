@@ -31,6 +31,7 @@ SPELLINGS=(
   "Storm.dll|Storm.dll storm.dll STORM.DLL"
   "Mss32.dll|Mss32.dll mss32.dll MSS32.DLL"
   "ijl15.dll|ijl15.dll Ijl15.dll IJL15.DLL"
+  "msvcr80.dll|msvcr80.dll Msvcr80.dll MSVCR80.DLL"
   "redist/miles/Mp3dec.asi|Mp3dec.asi mp3dec.asi MP3DEC.ASI"
   "redist/miles/Mssfast.m3d|Mssfast.m3d mssfast.m3d MSSFAST.M3D"
   "redist/miles/Msseax2.m3d|Msseax2.m3d msseax2.m3d MSSEAX2.M3D"
@@ -87,4 +88,19 @@ if [ "$GOT" != "$EXPECTED" ]; then
   echo "war3.exe SHA-256 mismatch: expected $EXPECTED, got $GOT" >&2
   exit 3
 fi
-echo "game files ready in $OUT (war3.exe SHA-256 verified)"
+# VC++ 2005 SP1 CRT 8.0.50727.762 (x86): freely redistributable runtime, not a
+# game asset.  fetch_crt.sh pins this exact build because the lifted symbols
+# depend on its byte layout; verify here so a wrong WebDAV copy fails early.
+CRT_EXPECT=9fd3a7f0522d36c2bf0e64fc510c6eea3603b564
+CRT="$(find "$OUT" -maxdepth 1 -iname 'msvcr80.dll' -print -quit)"
+if [ -z "$CRT" ]; then
+  echo "msvcr80.dll missing after download" >&2
+  exit 4
+fi
+CRT_GOT="$(sha1sum "$CRT" | cut -d' ' -f1)"
+if [ "$CRT_GOT" != "$CRT_EXPECT" ]; then
+  echo "msvcr80.dll SHA-1 mismatch: expected $CRT_EXPECT, got $CRT_GOT" >&2
+  echo "do NOT substitute another 8.0.50727 build; the pinned symbols require this exact file" >&2
+  exit 4
+fi
+echo "game files ready in $OUT (war3.exe SHA-256 + msvcr80.dll SHA-1 verified)"

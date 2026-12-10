@@ -144,10 +144,10 @@ jobs:
           export CMAKE_PREFIX_PATH="$RF_DEPS/deps"
           export STORM_ROOT="$RF_DEPS/deps"
           export glslang_DIR="$RF_DEPS/deps/lib/cmake/glslang"
-          # msvcr80.dll is hash-pinned and fetched from the project's own source.
-          # Upstream keeps this script at mode 0644, so invoke it via bash
-          # instead of relying on the executable bit (avoids diverging upstream).
-          bash scripts/linux/fetch_crt.sh --out game/native-install
+          # msvcr80.dll is hash-pinned and downloaded from WebDAV together with
+          # the other lift modules in the step above (fetch_game_files.sh runs
+          # fetch_crt.sh's exact-build check).  dll-files.com changed its page
+          # layout, so its scraper is no longer a reliable CI source.
           GAME_DLL="$(find game/native-install -maxdepth 1 -iname 'game.dll' -print -quit)"
           if [ -n "$GAME_DLL" ]; then
             python3 -I scripts/linux/patch_gamedll.py "$GAME_DLL" --patch
