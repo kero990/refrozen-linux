@@ -59,7 +59,7 @@ jobs:
           apt-get update -o Acquire::Check-Valid-Until=false
           apt-get install -y --no-install-recommends \
             ca-certificates curl git gnupg python3 ninja-build pkg-config xz-utils \
-            unzip file binutils libavformat-dev libavcodec-dev libavutil-dev \
+            unzip file binutils libstorm-dev libavformat-dev libavcodec-dev libavutil-dev \
             libswscale-dev libvulkan-dev libasound2-dev zlib1g-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev \
             libxi-dev libxss-dev libxrender-dev libxinerama-dev

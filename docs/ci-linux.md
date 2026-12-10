@@ -43,8 +43,9 @@ WebDAV 目录需要包含 `scripts/lift.sh` 的 10 个模块文件（`war3.exe`�
    **不执行 `dpkg -i`**，系统 glibc 与 `/usr/lib` 里的库保持不变。
 3. **反编译**：打 Game.dll 语言补丁（仅中文版需要），
    `setup_tools.sh` 准备带 38 个补丁的 x86recomp，`lift.sh` 生成 lifted 代码。
-4. **编译依赖并出包**：SDL3 / glslang / StormLib 用同一套 clang + libstdc++
-   静态编进缓存 prefix；随后 configure + Ninja 全量构建。
+4. **编译依赖并出包**：SDL3 / glslang 用同一套 clang + libstdc++ 静态编进缓存
+   prefix，StormLib 直接使用 Debian 的 `libstorm-dev`（`platform.sh` 的
+   系统库 fallback）；随后 configure + Ninja 全量构建。
    `package_tar.sh` 打 `refrozen-linux-<arch>.tar.xz` 并附 `.sha256`。
 
 ## 为什么不用 patchelf
@@ -64,7 +65,7 @@ Debian 10 的 patchelf 太老，对上百 MB 的二进制做 post-link 改写存
 | 缓存 | key 组成 | 失效条件 |
 | --- | --- | --- |
 | 工具链 prefix（gcc14 + CMake） | 架构 + PPA manifest SHA-256 + 脚本哈希 | PPA 轮换版本、脚本改动 |
-| 依赖 prefix（SDL3/glslang/StormLib） | 架构 + PPA manifest SHA-256 + 脚本哈希 | 工具链变化、脚本改动 |
+| 依赖 prefix（SDL3/glslang） | 架构 + PPA manifest SHA-256 + 脚本哈希 | 工具链变化、脚本改动 |
 
 PPA 版本是**动态发现**的：CI 不写死版本号，而是从 `Packages.gz` 拿当前
 最新的实包及其 SHA-256；版本变了 manifest 哈希就变，缓存自然重建。

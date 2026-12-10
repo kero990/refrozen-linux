@@ -34,14 +34,14 @@ fi
 
 SDL3_VERSION="3.2.28"
 GLSLANG_VERSION="15.3.0"
-STORMLIB_COMMIT="v3.12.4"
 SDL3_URL="https://github.com/libsdl-org/SDL/releases/download/release-${SDL3_VERSION}/SDL3-${SDL3_VERSION}.tar.gz"
 GLSLANG_URL="https://github.com/KhronosGroup/glslang/archive/refs/tags/${GLSLANG_VERSION}.tar.gz"
-STORMLIB_URL="https://github.com/ladislav-zezula/StormLib/archive/refs/tags/${STORMLIB_COMMIT}.tar.gz"
+
+# StormLib comes from Debian's libstorm-dev; platform.sh finds -lstorm in the
+# system multiarch library directories.
 
 if [ -f "$PREFIX/lib/libSDL3.a" ] && \
-   [ -f "$PREFIX/lib/libglslang.a" ] && \
-   [ -f "$PREFIX/lib/libstorm.a" ]; then
+   [ -f "$PREFIX/lib/libglslang.a" ]; then
   echo "deps already present in $PREFIX"
   exit 0
 fi
@@ -89,26 +89,7 @@ if [ ! -f "$PREFIX/lib/libglslang.a" ]; then
   "$CMAKE" --install "$WORK/glslang-build"
 fi
 
-# --- StormLib --------------------------------------------------------------
-if [ ! -f "$PREFIX/lib/libstorm.a" ]; then
-  echo "building StormLib $STORMLIB_COMMIT"
-  curl -fsSL --retry 3 "$STORMLIB_URL" -o "$WORK/stormlib.tar.gz"
-  tar -xzf "$WORK/stormlib.tar.gz" -C "$WORK"
-  # GitHub strips the leading "v" from tag archives (v3.12.4 -> StormLib-3.12.4).
-  STORM_SRC="$(find "$WORK" -maxdepth 1 -type d -name 'StormLib-*' -print -quit)"
-  [ -n "$STORM_SRC" ] || { echo "cannot locate StormLib source in archive" >&2; exit 1; }
-  "$CMAKE" -S "$STORM_SRC" -B "$WORK/storm-build" \
-    "${COMMON[@]}" -DBUILD_TESTING=OFF
-  "$CMAKE" --build "$WORK/storm-build" -j "$JOBS"
-  "$CMAKE" --install "$WORK/storm-build"
-  # Some StormLib releases name the static archive libstorm.a already; others
-  # install only a shared object.  Normalise the name expected by platform.sh.
-  if [ ! -f "$PREFIX/lib/libstorm.a" ] && [ -f "$PREFIX/lib/libStorm.a" ]; then
-    cp "$PREFIX/lib/libStorm.a" "$PREFIX/lib/libstorm.a"
-  fi
-fi
-
-for f in "$PREFIX/lib/libSDL3.a" "$PREFIX/lib/libglslang.a" "$PREFIX/lib/libstorm.a"; do
+for f in "$PREFIX/lib/libSDL3.a" "$PREFIX/lib/libglslang.a"; do
   [ -f "$f" ] || { echo "missing dependency: $f" >&2; exit 1; }
 done
 echo "deps ready in $PREFIX"
