@@ -7,7 +7,15 @@
 set -euo pipefail
 
 PREFIX="${1:?usage: build_deps.sh PREFIX}"
-CMAKE="$PREFIX/bin/cmake"
+# CMake is installed into RF_DEPS/bin, while dependencies go into RF_DEPS/deps.
+if [ -x "$PREFIX/bin/cmake" ]; then
+  CMAKE="$PREFIX/bin/cmake"
+elif [ -n "${RF_DEPS:-}" ] && [ -x "$RF_DEPS/bin/cmake" ]; then
+  CMAKE="$RF_DEPS/bin/cmake"
+else
+  CMAKE="$PREFIX/../bin/cmake"
+fi
+[ -x "$CMAKE" ] || { echo "cmake not found (looked in $PREFIX/bin and ${RF_DEPS:-?}/bin)" >&2; exit 1; }
 CC="${CC:-clang-20}"
 CXX="${CXX:-clang++-20}"
 # Callers normally source RF_DEPS/env.sh already (see build-linux.yml), so the
