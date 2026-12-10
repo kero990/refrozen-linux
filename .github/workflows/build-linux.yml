@@ -155,13 +155,18 @@ jobs:
           fi
           scripts/setup_tools.sh
           scripts/lift.sh
-          # RUNPATH is written at link time; no post-link binary patching.
+          # RUNPATH is written by CMake at link time; no patchelf step.  Use
+          # CMake's native RPATH handling: passing $ORIGIN via hand-written
+          # linker flags gets eaten by the shell/ninja (it expanded to /lib in
+          # CI).  Single quotes keep it literal, and BUILD_WITH_INSTALL_RPATH
+          # stops CMake adding a build-tree path.  Both exe-in-root
+          # ($ORIGIN/lib) and libs-in-lib/ ($ORIGIN) are covered by this value.
           "$RF_DEPS/bin/cmake" -S . -B build/linux -G Ninja \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" \
             -DRECOMP_LLVM_ROOT="$LLVM_ROOT" \
-            -DCMAKE_EXE_LINKER_FLAGS="-Wl,-rpath,\$ORIGIN/lib" \
-            -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-rpath,\$ORIGIN"
+            -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+            -DCMAKE_INSTALL_RPATH='$ORIGIN:$ORIGIN/lib'
           "$RF_DEPS/bin/cmake" --build build/linux -j "$(nproc)"
 
       - name: Package tar
